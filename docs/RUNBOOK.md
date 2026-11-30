@@ -3,7 +3,7 @@
 A short, plain-language guide for the two situations most likely to actually
 happen: the site is down, or something looks wrong with the data. Written
 2026-08-11. Update it if the setup described below changes (e.g. once a
-staging environment or Supabase Pro exists — see `docs/ROADMAP.md`).
+staging environment exists — see `docs/ROADMAP.md`). Updated 2026-11-30 for Supabase Pro.
 
 ## First, know what you're dealing with
 
@@ -45,12 +45,16 @@ staging environment or Supabase Pro exists — see `docs/ROADMAP.md`).
 1. **Don't panic-edit.** Changes made while investigating can make it harder
    to tell what happened.
 2. Check who last touched the record — the app timestamps most changes.
-3. Note: there is **no automatic backup today**. The free Supabase tier
-   doesn't include them (see `docs/ROADMAP.md`'s cost table — this is the main
-   reason an upgrade to Supabase Pro is worth doing before it's urgent, not
-   after). Until then, there is no "restore to yesterday" button — a serious
-   data-loss event would mean rebuilding the record by hand from other
-   sources (emails, Asana, paper receipts).
+3. **Backups:** Supabase Pro takes an automatic backup of the whole database
+   every night (around 12:30am Eastern) and keeps the last 7. To see them:
+   Supabase dashboard → Database → Backups. Restoring one puts the **entire**
+   database back to that night — every company, every tab — and anything
+   entered since is lost, and the site is unavailable while it runs. So it's a
+   last resort for a serious loss, not for fixing one wrong record. Ask Claude
+   Code to help first; a single record can usually be fixed by hand.
+   **Not covered:** uploaded files (contracts, receipts, photos) live in
+   Storage, which these backups don't include. The monthly work order CSV email
+   is a second, independent copy of that history.
 4. If you suspect someone saw or changed data they shouldn't have had access
    to, that's a security question, not just a data question — see
    `docs/SECURITY-AUDIT.md` for how permissions are supposed to work, and flag it
@@ -62,9 +66,8 @@ staging environment or Supabase Pro exists — see `docs/ROADMAP.md`).
 2. Check the Supabase dashboard's usage numbers — if the project is near the
    free tier's limits (see `docs/ROADMAP.md`'s cost table), that can cause slowness
    as a warning sign before anything actually breaks.
-3. A free Supabase project also **pauses itself after a week with no
-   activity** — if the site has sat unused, the first load afterward can be
-   slow while it wakes back up. This is a free-tier limitation, not a bug.
+3. (The old free-plan "pauses after a week idle" problem no longer applies
+   on Pro.)
 
 ## Scheduled jobs and emails
 
@@ -100,6 +103,5 @@ there are two Admin logins as of 2026-10-24).
 ## Related documents
 
 - `docs/ROADMAP.md` — the overall plan, including what's already been fixed and
-  what's still deferred (like backups) and why.
-- `docs/SECURITY-AUDIT.md` — what protects the data today, and the one item
-  (leaked-password protection) still waiting on a paid plan upgrade.
+  what's still deferred and why.
+- `docs/SECURITY-AUDIT.md` — what protects the data today.

@@ -20,7 +20,7 @@ Backup taken first: `Documents\StoneAnchor\Backups\2026-11-27 before security ha
 | 15 | TEST was behind live on `my_display_name` and `search_tasks` | ✅ Synced |
 | 16 | Public sign-up was on (anyone could make a login and trigger emails) | Taylor: Authentication → Sign In / Providers → "Allow new users to sign up" off |
 | 17 | No two-step login on GitHub / Supabase / Cloudflare / Resend / email | Taylor |
-| 18 | No automatic backups; leaked-password protection | ⏸️ Needs Supabase Pro |
+| 18 | No automatic backups; leaked-password protection | ✅ Both on (Supabase Pro, 2026-11-30) |
 
 **Rule for future database scripts:** new or re-created rules must say
 `to authenticated`. Read rules on big tables should compare against
@@ -50,7 +50,7 @@ file.
 | 4 | Everyone could read the who-works-where map | ✅ Fixed & verified |
 | 5 | Everyone could read all facilities incl. Asana ids | ✅ Fixed & verified |
 | 6 | Contract-alert email callable by anyone | ✅ Fixed & verified |
-| 7 | Leaked-password protection disabled | ⏸️ **Blocked — needs Supabase Pro** |
+| 7 | Leaked-password protection disabled | ✅ Turned on 2026-11-30 (Supabase Pro) |
 | 8 | Housekeeping notes | ℹ️ No action needed |
 
 Fixes applied to the live database live in `supabase/fixes/` and have been
@@ -199,7 +199,11 @@ committed, since this repository is public.
 **Fix:** add a shared secret that the scheduled job passes and the function
 checks.
 
-### 7. Leaked-password protection is turned off — LOW — ⏸️ BLOCKED (needs Supabase Pro)
+### 7. Leaked-password protection is turned off — LOW — ✅ FIXED 2026-11-30
+
+**Update 2026-11-30:** upgraded to Supabase Pro and Taylor turned on "Prevent use
+of leaked passwords" in Authentication → Attack Protection. The history below is
+kept for reference.
 
 Supabase can check new passwords against a database of known-breached passwords
 and reject them. It's currently off.

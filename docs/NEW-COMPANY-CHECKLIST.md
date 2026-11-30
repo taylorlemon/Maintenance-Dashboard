@@ -22,9 +22,9 @@ Wherever this says **Admin → …**, that's the **⚙ Admin** button at the top
 ## Before your first outside company (one time only)
 
 - [x] **The multi-company version is live** on my.stoneanchor.app (done 2026-10-31).
-- [ ] **Supabase Pro is on**, so the database is backed up every day. Other companies' data shouldn't be on the system without backups.
-- [ ] **An agreement with the company** about their data (privacy, terms of use). This isn't a technical task, but it should exist before any real data arrives.
-- [ ] **Sign-in and invite emails come from StoneAnchor** (reports@stoneanchor.app), not Supabase's generic sender.
+- [x] **Supabase Pro is on** (done 2026-11-30), so the database is backed up every day. Other companies' data shouldn't be on the system without backups.
+- [x] **An agreement with the company** (Taylor has one, 2026-11-30) about their data (privacy, terms of use). This isn't a technical task, but it should exist before any real data arrives.
+- [x] **Sign-in and invite emails come from StoneAnchor** (confirmed reaching outside people, 2026-11-30) (reports@stoneanchor.app), not Supabase's generic sender.
       Set up once through Resend → Settings → Integrations → Supabase.
 
 ---

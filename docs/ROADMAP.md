@@ -15,7 +15,8 @@ buildings at other companies — more robust, faster, and feeling like a real ap
   Every push to the `main` branch goes live within a minute or two — there's
   still **no test copy of the site**.
 - **Data:** Supabase (database + logins + file storage), project
-  `yjrcosafkymedmownfny`, on the **free plan — no automatic backups**. The
+  `yjrcosafkymedmownfny`, on **Supabase Pro since 2026-11-30 — automatic daily database backups, kept
+  7 days** (files in Storage are not included). The
   GitHub repository is public, so the database's permission rules (RLS) are the
   only thing protecting the data — see `docs/SECURITY-AUDIT.md`.
 - **Server-side jobs (Edge Functions):** `asana-proxy` (talks to Asana for the
@@ -72,11 +73,11 @@ holding sample data, plus a second web address — where changes get tried out
 before they touch the real site. Changes get tested there first, then promoted
 to the real site once confirmed good.
 
-**Supabase Pro (~$25/month):** turns on daily backups (none exist today) and
-leaked-password protection (`docs/SECURITY-AUDIT.md` #7). Taylor has committed to
-upgrading — just not yet — and will say when. When that happens: confirm
-backups are actually on, turn on leaked-password protection, and update this
-file and `docs/RUNBOOK.md` (both say no backups exist).
+**Supabase Pro (~$25/month): ✅ done 2026-11-30.** Daily backups confirmed
+running (one every night around 12:30am Eastern, kept 7 days). Leaked-password
+protection: see `docs/SECURITY-AUDIT.md` #7. Note: all projects share one Supabase
+organization, so each *extra* project that is switched on (StoneAnchor Test,
+RopeAndRoute — both paused today) adds about $10/month while it's running.
 
 **Why before step 4:** step 4 rewrites every permission rule on live data.
 That should be proven on a test copy first, with backups in place in case
@@ -178,7 +179,7 @@ public page and `my.stoneanchor.app` for the dashboard.
 
 | Item | Free tier limit | Cost once you outgrow it |
 |---|---|---|
-| Supabase Pro plan | — | ~$25/month — turns on **daily backups** (none exist today), removes the "project pauses after a week idle" risk, unlocks leaked-password protection (`docs/SECURITY-AUDIT.md` #7), raises every limit below |
+| Supabase Pro plan | — | ✅ On since 2026-11-30. ~$25/month — **daily backups**, removes the "project pauses after a week idle" risk, unlocks leaked-password protection (`docs/SECURITY-AUDIT.md` #7), raises every limit below |
 | Database size | 500 MB | Included up to 8 GB on Pro. The work order history adds only a few hundred KB a year — not a concern |
 | File storage (contracts, receipts) | 1 GB | Included up to 100 GB on Pro, then ~$0.021/GB/month — the one to actually watch, since PDFs/photos add up faster than data rows |
 | Bandwidth ("egress") | 2 GB/month | Included up to 250 GB/month on Pro, then ~$0.09/GB |
