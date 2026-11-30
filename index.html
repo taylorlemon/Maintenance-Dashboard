@@ -894,7 +894,7 @@
 <script>
 
 window.onload = function() {
-  document.getElementById("refreshBtn").addEventListener("click", loadAll);
+  document.getElementById("refreshBtn").addEventListener("click", refreshData);
   document.getElementById("viewSelect").addEventListener("change", function() { applyView(this.value); });
   // Scoped to the trend chart's own buttons — the CapEx and Admin tabs reuse
   // the same button style for their toggles, and clicking one of those used

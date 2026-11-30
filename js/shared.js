@@ -163,6 +163,19 @@ function goNavSub(key) {
   else if (key === "vendors") switchTab("vendors");
 }
 
+// The header's "Refresh Data" button. It used to reload only the Maintenance
+// building cards (loadAll), so the screen actually open (e.g. Compliance) kept
+// showing old information. Now it also reloads that screen. Rooms and
+// Housekeeping redraw by themselves when something changes (js/live.js), and
+// re-opening them would jump back to their first view, so they're left alone.
+function refreshData() {
+  loadAll();
+  if (currentTab === "compliance") loadComplianceData();
+  if (currentTab === "vendors") loadVendorsData();
+  if (currentTab === "capex") loadCapexData();
+  if (currentTab === "workorders" && workOrdersView() === "lists") openTasksTab();
+}
+
 // section: for "rooms", which part to open ("rooms" or "equipment").
 function switchTab(tab, section) {
   currentTab = tab;
