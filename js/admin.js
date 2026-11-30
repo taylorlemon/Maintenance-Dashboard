@@ -589,6 +589,8 @@ async function saveAdminUser(btn) {
 
 // Only one row at a time can be in edit mode — keeps the table calm to look at.
 var editingExpenseId = null;
+// Removed expenses are listed under the table only when asked for.
+var showRemovedExpenses = false;
 
 function toggleExpenseEdit(id) {
   editingExpenseId = (editingExpenseId === id) ? null : id;
@@ -615,7 +617,9 @@ function renderExpenseAudit() {
     return haystack.indexOf(search) !== -1;
   }).sort(function(a, b) { return new Date(b.expense_date || 0) - new Date(a.expense_date || 0); });
 
-  if (list.length === 0) { tbody.innerHTML = '<tr><td colspan="9" style="color:var(--text-muted)">No expenses match.</td></tr>'; return; }
+  var removedRows = removedExpenseRowsHtml(propertyFilter, search, propName, projectById);
+
+  if (list.length === 0) { tbody.innerHTML = '<tr><td colspan="9" style="color:var(--text-muted)">No expenses match.</td></tr>' + removedRows; return; }
 
   tbody.innerHTML = list.map(function(e) {
     var project = e.project_id ? projectById[e.project_id] : null;
@@ -651,10 +655,10 @@ function renderExpenseAudit() {
       '<td>' + (e.notes ? escapeHtml(e.notes) : '<span style="color:var(--text-muted);">—</span>') + '</td>' +
       '<td style="display:flex;gap:6px;">' +
         '<button type="button" class="table-action-btn" onclick="toggleExpenseEdit(\'' + e.id + '\')">Edit</button>' +
-        '<button type="button" class="table-action-btn expense-delete-btn" style="color:var(--danger);border-color:var(--danger);">Delete</button>' +
+        '<button type="button" class="table-action-btn expense-delete-btn" style="color:var(--danger);border-color:var(--danger);">Remove…</button>' +
       '</td>' +
       '</tr>';
-  }).join("");
+  }).join("") + removedRows;
 
   tbody.querySelectorAll(".expense-save-btn").forEach(function(btn) {
     btn.addEventListener("click", function() { saveExpenseEdit(btn); });
@@ -662,6 +666,51 @@ function renderExpenseAudit() {
   tbody.querySelectorAll(".expense-delete-btn").forEach(function(btn) {
     btn.addEventListener("click", function() { handleDeleteExpense(btn); });
   });
+}
+
+// Removed expenses: a "Show removed (N)" row at the bottom of the table, and
+// when opened, each one greyed out with who removed it, when, why, and Restore.
+function removedExpenseRowsHtml(propertyFilter, search, propName, projectById) {
+  var removed = (capexData.removedExpenses || []).filter(function(e) {
+    if (propertyFilter !== "all" && e.property_code !== propertyFilter) return false;
+    if (!search) return true;
+    var project = e.project_id ? projectById[e.project_id] : null;
+    var haystack = ((e.vendor || "") + " " + (project ? project.name : "") + " " + (e.notes || "") + " " + (e.remove_reason || "")).toLowerCase();
+    return haystack.indexOf(search) !== -1;
+  }).sort(function(a, b) { return new Date(b.removed_at) - new Date(a.removed_at); });
+  if (removed.length === 0) return "";
+
+  var toggle = '<tr><td colspan="9"><button type="button" class="table-action-btn" onclick="toggleRemovedExpenses()">' +
+    (showRemovedExpenses ? 'Hide removed' : 'Show removed (' + removed.length + ')') + '</button></td></tr>';
+  if (!showRemovedExpenses) return toggle;
+
+  return toggle + removed.map(function(e) {
+    var project = e.project_id ? projectById[e.project_id] : null;
+    return '<tr style="opacity:0.6;">' +
+      '<td>' + escapeHtml(propName[e.property_code] || e.property_code) + '</td>' +
+      '<td>' + (project ? escapeHtml(project.name) : '—') + '</td>' +
+      '<td>' + escapeHtml(e.vendor || '—') + '</td>' +
+      '<td>' + expenseCategoryDisplayHtml(e.category) + '</td>' +
+      '<td style="text-align:right;text-decoration:line-through;">$' + Number(e.amount).toLocaleString() + '</td>' +
+      '<td>' + (e.expense_date ? formatDateOnly(e.expense_date) : '—') + '</td>' +
+      '<td>Removed</td>' +
+      '<td>' + escapeHtml(e.remove_reason || '') + '<div style="font-size:11px;color:var(--text-muted);">' +
+        escapeHtml(e.removed_by_name || '') + ', ' + new Date(e.removed_at).toLocaleString() + '</div></td>' +
+      '<td><button type="button" class="table-action-btn" onclick="restoreExpense(\'' + e.id + '\', this)">Restore</button></td>' +
+      '</tr>';
+  }).join("");
+}
+
+function toggleRemovedExpenses() {
+  showRemovedExpenses = !showRemovedExpenses;
+  renderExpenseAudit();
+}
+
+async function restoreExpense(id, btn) {
+  btn.disabled = true; btn.textContent = "Restoring…";
+  var res = await sb.from("expenses").update({ removed_at: null }).eq("id", id);
+  if (res.error) { alert("Couldn't restore it: " + res.error.message); btn.disabled = false; btn.textContent = "Restore"; return; }
+  await loadExpenses();
 }
 
 // Read-only version of the category cell — still flags a leftover/unrecognized value in
@@ -737,20 +786,15 @@ async function handleDeleteExpense(btn) {
   PROPERTIES.forEach(function(pr) { propName[pr.code] = pr.name; });
   var label = (e.vendor || "this expense") + " — $" + Number(e.amount).toLocaleString() +
     " (" + (propName[e.property_code] || e.property_code) + ", " + (e.expense_date ? formatDateOnly(e.expense_date) : "no date") + ")";
-  if (!confirm("Permanently delete " + label + "?\n\nThis cannot be undone.")) return;
-  if (!confirm("Are you 100% sure? This will also remove it from the property's budget totals.")) return;
+  // Nothing is deleted: the expense drops out of every list and budget total,
+  // but stays on record (with its receipts) under "Show removed", and can be restored.
+  var reason = prompt("Remove " + label + "?\n\nIt comes off the budget totals but stays on record, and can be restored.\n\nWhy is it being removed?");
+  if (reason === null) return;
+  if (!reason.trim()) { alert("Say why it's being removed."); return; }
 
-  btn.textContent = "Deleting…"; btn.disabled = true;
-  // An expense with no project keeps its receipts in a folder named after the
-  // expense. Remove those first — once the expense is gone, nobody can reach them.
-  if (!e.project_id) {
-    var files = await sb.storage.from("receipts").list(id);
-    if (files.data && files.data.length) {
-      await sb.storage.from("receipts").remove(files.data.map(function(f) { return id + "/" + f.name; }));
-    }
-  }
-  var res = await sb.from("expenses").delete().eq("id", id);
-  if (res.error) { alert("Failed to delete: " + res.error.message); btn.textContent = "Delete"; btn.disabled = false; return; }
+  btn.textContent = "Removing…"; btn.disabled = true;
+  var res = await sb.from("expenses").update({ removed_at: new Date().toISOString(), remove_reason: reason.trim() }).eq("id", id);
+  if (res.error) { alert("Couldn't remove it: " + res.error.message); btn.textContent = "Remove…"; btn.disabled = false; return; }
   await loadExpenses();
 }
 

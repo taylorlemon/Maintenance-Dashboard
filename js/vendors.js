@@ -2,8 +2,10 @@
 // uploads/expirations, CSV export.
 
 let vendorsPropertyFilter = "all";
-let vendorData = { vendors: [], contracts: [], vendorProperties: [] };
+let vendorData = { vendors: [], removedVendors: [], contracts: [], removedContracts: [], vendorProperties: [] };
 let expandedVendorId = null;
+// Removed vendors are listed under the table only when asked for.
+let showRemovedVendors = false;
 
 // ── Vendors, their communities, and contracts ───────────────────────────────
 
@@ -14,7 +16,10 @@ async function loadVendorsData() {
 async function loadVendors() {
   var res = await sb.from("vendors").select("*").eq("company_id", currentCompanyId()).order("name");
   if (res.error) { console.error(res.error); return; }
-  vendorData.vendors = res.data;
+  // Removed vendors stay on record but drop out of the list, banner and
+  // exports; "Show removed vendors" lists them with Restore.
+  vendorData.vendors = res.data.filter(function(v) { return !v.removed_at; });
+  vendorData.removedVendors = res.data.filter(function(v) { return !!v.removed_at; });
   renderVendors();
 }
 
@@ -22,7 +27,8 @@ async function loadVendorContracts() {
   // Only contracts for this company's vendors (matters for the Executive).
   var res = await sb.from("vendor_contracts").select("*, vendors!inner(company_id)").eq("vendors.company_id", currentCompanyId()).order("expires_on");
   if (res.error) { console.error(res.error); return; }
-  vendorData.contracts = res.data;
+  vendorData.contracts = res.data.filter(function(c) { return !c.removed_at; });
+  vendorData.removedContracts = res.data.filter(function(c) { return !!c.removed_at; });
   renderVendors();
 }
 
@@ -102,7 +108,7 @@ function renderVendors() {
   renderContractsExpiringBanner();
   var body = document.getElementById("vendorsTableBody");
   var list = vendorsForFilter();
-  if (list.length === 0) { body.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted)">No vendors yet.</td></tr>'; return; }
+  if (list.length === 0) { body.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted)">No vendors yet.</td></tr>' + removedVendorRowsHtml(); return; }
 
   var propName = {};
   PROPERTIES.forEach(function(pr) { propName[pr.code] = pr.name; });
@@ -144,7 +150,7 @@ function renderVendors() {
             '<a href="#" data-path="' + escapeHtml(c.file_path) + '" onclick="viewStoredFile(event, this, \'vendor-contracts\')">' + escapeHtml(c.file_name) + '</a>' +
             '<span style="margin-left:8px;font-size:11px;color:' + (warn ? 'var(--danger)' : 'var(--text-muted)') + '">expires ' + formatDateOnly(c.expires_on) + '</span>' +
           '</div>' +
-          (canEdit ? '<button type="button" class="table-action-btn" onclick="deleteVendorContract(\'' + c.id + '\')">Delete</button>' : '') +
+          (canEdit ? '<button type="button" class="table-action-btn" onclick="removeVendorContract(\'' + c.id + '\')">Remove…</button>' : '') +
         '</div>';
       }).join("");
 
@@ -162,7 +168,22 @@ function renderVendors() {
       '</div>'
     );
 
-    var deleteVendorBtn = !canEdit ? "" : '<button type="button" class="table-action-btn" style="color:var(--danger);border-color:var(--danger);margin-top:12px;" onclick="deleteVendor(\'' + v.id + '\')">Remove Vendor</button>';
+    var deleteVendorBtn = !canEdit ? "" : '<button type="button" class="table-action-btn" style="color:var(--danger);border-color:var(--danger);margin-top:12px;" onclick="removeVendor(\'' + v.id + '\')">Remove Vendor…</button>';
+
+    // Removed contracts stay viewable, with who removed them, when and why.
+    var removedContracts = vendorData.removedContracts.filter(function(c) { return c.vendor_id === v.id; });
+    var removedContractRows = !removedContracts.length ? "" :
+      '<div style="font-size:11px;text-transform:uppercase;color:var(--text-muted);margin:12px 0 4px;">Removed contracts</div>' +
+      removedContracts.map(function(c) {
+        return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--border);opacity:0.6;">' +
+          '<div>' +
+            '<a href="#" data-path="' + escapeHtml(c.file_path) + '" onclick="viewStoredFile(event, this, \'vendor-contracts\')">' + escapeHtml(c.file_name) + '</a>' +
+            '<div style="font-size:11px;color:var(--text-muted);">Removed by ' + escapeHtml(c.removed_by_name || '') + ', ' +
+              new Date(c.removed_at).toLocaleDateString() + ': ' + escapeHtml(c.remove_reason || '') + '</div>' +
+          '</div>' +
+          (canEdit ? '<button type="button" class="table-action-btn" onclick="restoreVendorContract(\'' + c.id + '\')">Restore</button>' : '') +
+        '</div>';
+      }).join("");
 
     var communitiesEditor;
     if (!canEdit) {
@@ -192,6 +213,7 @@ function renderVendors() {
             (contracts.length ? '<button type="button" class="table-action-btn" onclick="downloadAllVendorContracts(\'' + v.id + '\', this)">Download All</button>' : '') +
           '</div>' +
           contractRows +
+          removedContractRows +
           uploadForm +
           deleteVendorBtn +
         '</div>' +
@@ -203,7 +225,38 @@ function renderVendors() {
       '</td></tr>';
 
     return mainRow + detailRow;
+  }).join("") + removedVendorRowsHtml();
+}
+
+// "Show removed vendors (N)" at the bottom of the table; when open, each one
+// greyed out with who removed it, when, why, and Restore.
+function removedVendorRowsHtml() {
+  var removed = vendorData.removedVendors || [];
+  if (!removed.length) return "";
+  var canEdit = currentProfile.role !== "viewer";
+  var toggle = '<tr><td colspan="8"><button type="button" class="table-action-btn" onclick="toggleRemovedVendors()">' +
+    (showRemovedVendors ? 'Hide removed vendors' : 'Show removed vendors (' + removed.length + ')') + '</button></td></tr>';
+  if (!showRemovedVendors) return toggle;
+  return toggle + removed.map(function(v) {
+    return '<tr style="opacity:0.6;">' +
+      '<td>' + escapeHtml(v.name) + '</td>' +
+      '<td colspan="6">Removed by ' + escapeHtml(v.removed_by_name || '') + ', ' + new Date(v.removed_at).toLocaleDateString() +
+        ': ' + escapeHtml(v.remove_reason || '') + '</td>' +
+      '<td>' + (canEdit ? '<button type="button" class="table-action-btn" onclick="restoreVendor(\'' + v.id + '\')">Restore</button>' : '') + '</td>' +
+      '</tr>';
   }).join("");
+}
+
+function toggleRemovedVendors() {
+  showRemovedVendors = !showRemovedVendors;
+  renderVendors();
+}
+
+async function restoreVendor(id) {
+  if (!requireEditAccess()) return;
+  var res = await sb.from("vendors").update({ removed_at: null }).eq("id", id);
+  if (res.error) { alert("Couldn't restore the vendor: " + res.error.message); return; }
+  await loadVendorsData();
 }
 
 function toggleVendorExpand(id) {
@@ -278,15 +331,16 @@ async function handleAddVendor(evt) {
   await loadVendorsData();
 }
 
-async function deleteVendor(id) {
+// Nothing is deleted: the vendor and its contracts stay on record under
+// "Show removed vendors" and can be restored.
+async function removeVendor(id) {
   if (!requireEditAccess()) return;
   var v = vendorData.vendors.find(function(x) { return x.id === id; });
-  var contracts = contractsForVendor(id);
-  var warning = 'Remove "' + (v ? v.name : "this vendor") + '" from the system?' +
-    (contracts.length ? ' This also deletes ' + contracts.length + ' contract file' + (contracts.length === 1 ? '' : 's') + ' on file for them.' : '');
-  if (!confirm(warning)) return;
-  var res = await sb.from("vendors").delete().eq("id", id);
-  if (res.error) { alert("Failed to remove vendor: " + res.error.message); return; }
+  var reason = prompt('Remove "' + (v ? v.name : "this vendor") + '"?\n\nIt comes off the list but stays on record with its contracts, and can be restored.\n\nWhy is it being removed?');
+  if (reason === null) return;
+  if (!reason.trim()) { alert("Say why it's being removed."); return; }
+  var res = await sb.from("vendors").update({ removed_at: new Date().toISOString(), remove_reason: reason.trim() }).eq("id", id);
+  if (res.error) { alert("Couldn't remove the vendor: " + res.error.message); return; }
   expandedVendorId = null;
   await loadVendorsData();
 }
@@ -359,13 +413,23 @@ async function downloadAllVendorContracts(vendorId, btnEl) {
   }
 }
 
-async function deleteVendorContract(id) {
+// Nothing is deleted: the contract (and its file) stays on record under
+// "Removed contracts" in the vendor's details, and can be restored.
+async function removeVendorContract(id) {
   if (!requireEditAccess()) return;
   var c = vendorData.contracts.find(function(x) { return x.id === id; });
-  if (!confirm('Delete "' + (c ? c.file_name : "this contract") + '"?')) return;
-  if (c) { await sb.storage.from("vendor-contracts").remove([c.file_path]); }
-  var res = await sb.from("vendor_contracts").delete().eq("id", id);
-  if (res.error) { alert("Failed to delete contract: " + res.error.message); return; }
+  var reason = prompt('Remove "' + (c ? c.file_name : "this contract") + '"?\n\nIt stays on record and can be restored.\n\nWhy is it being removed?');
+  if (reason === null) return;
+  if (!reason.trim()) { alert("Say why it's being removed."); return; }
+  var res = await sb.from("vendor_contracts").update({ removed_at: new Date().toISOString(), remove_reason: reason.trim() }).eq("id", id);
+  if (res.error) { alert("Couldn't remove the contract: " + res.error.message); return; }
+  await loadVendorContracts();
+}
+
+async function restoreVendorContract(id) {
+  if (!requireEditAccess()) return;
+  var res = await sb.from("vendor_contracts").update({ removed_at: null }).eq("id", id);
+  if (res.error) { alert("Couldn't restore the contract: " + res.error.message); return; }
   await loadVendorContracts();
 }
 

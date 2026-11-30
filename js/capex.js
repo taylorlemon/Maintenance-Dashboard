@@ -6,7 +6,7 @@
 
 let capexPropertyFilter = "all";
 let capexProjectView = "active"; // "active" | "completed" | "archived"
-let capexData = { projects: [], expenses: [], todos: [], annualBudgets: [] };
+let capexData = { projects: [], expenses: [], removedExpenses: [], todos: [], annualBudgets: [] };
 
 var PROJ_TYPE_LABEL = { improvement: "Improvement", repair_replacement: "Repair/Replacement" };
 var EXP_CATEGORY_LABEL = { improvement: "Improvement", repair_replacement: "Repair/Replacement", other: "Other" };
@@ -65,7 +65,11 @@ async function loadProjects() {
 async function loadExpenses() {
   var res = await sb.from("expenses").select("*").order("expense_date", { ascending: false });
   if (res.error) { console.error(res.error); return; }
-  capexData.expenses = res.data.filter(function(r) { return inCurrentCompany(r.property_code); });
+  var mine = res.data.filter(function(r) { return inCurrentCompany(r.property_code); });
+  // Removed expenses stay on record but are left out of every list and total;
+  // only Admin → Expenses shows them (with Restore).
+  capexData.expenses = mine.filter(function(r) { return !r.removed_at; });
+  capexData.removedExpenses = mine.filter(function(r) { return !!r.removed_at; });
   renderProjects();
   renderExpenseAudit();
 }

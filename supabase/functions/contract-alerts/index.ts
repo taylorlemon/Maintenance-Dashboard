@@ -74,13 +74,18 @@ Deno.serve(async (req) => {
     // A vendor can serve several communities (the vendor_properties list).
     // This used to read a single vendors.property_code column, which was
     // removed when that changed, so every run failed here until 2026-10-24.
-    const { data: contracts, error: contractsErr } = await sb
+    // Removed contracts, and contracts of removed vendors, are skipped
+    // (2026-11-30: nothing with a file is deleted any more, only removed).
+    const { data: allDue, error: contractsErr } = await sb
       .from("vendor_contracts")
-      .select("id, expires_on, file_name, vendors(name, company_id, vendor_properties(properties(name)))")
+      .select("id, expires_on, file_name, vendors(name, company_id, removed_at, vendor_properties(properties(name)))")
       .is("expiration_alert_sent_at", null)
+      .is("removed_at", null)
       .lte("expires_on", cutoffStr)
       .order("expires_on");
     if (contractsErr) return jsonResponse({ error: contractsErr.message }, 500);
+    // deno-lint-ignore no-explicit-any
+    const contracts = (allDue ?? []).filter((c: any) => !(Array.isArray(c.vendors) ? c.vendors[0] : c.vendors)?.removed_at);
 
     if (!contracts || contracts.length === 0) {
       return jsonResponse({ ok: true, alertsSent: 0 }, 200);
