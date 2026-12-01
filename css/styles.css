@@ -2370,6 +2370,17 @@
   .hk-sched-row .config-btn { width: auto; margin: 0; padding: 4px 12px; }
   .hk-sched-note { grid-column: 1 / -1; font-size: 12px; }
   .hk-sched-edit { background: var(--surface2); }
+  /* Housekeeping → Schedules: tick many, then Change… / Stop… */
+  .hk-bulk { display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
+  .hk-bulk .hk-pick { margin-bottom: 0; }
+  .hk-bulk-all { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; color: var(--text); }
+  .hk-bulk-actions { display: inline-flex; align-items: center; gap: 10px; margin-left: auto; }
+  .hk-bulk-actions .config-btn { width: auto; margin: 0; padding: 5px 14px; }
+  .hk-bulk-count { color: var(--text); }
+  .hk-bulk-hint { font-size: 12px; margin: 0 0 10px; }
+  .hk-sel-name { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .hk-sel-box { margin: 0; width: 16px; height: 16px; flex: none; cursor: pointer; }
+  .hk-sel-on { background: var(--surface2); }
 
   /* Housekeeping → Day board → Week */
   .hk-mode { margin: 0 6px 0 0; }
@@ -2437,4 +2448,5 @@
     .hk-sched-row { grid-template-columns: 1fr 1fr; }
     .hk-sched-row.rm-row-head { display: none; }
     .hk-sched-row .rm-eq-actions { justify-content: flex-start; }
+    .hk-bulk-actions { margin-left: 0; width: 100%; }
   }

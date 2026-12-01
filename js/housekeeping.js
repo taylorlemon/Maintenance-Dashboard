@@ -31,6 +31,8 @@ var HK = {
   showCancelled: false,
   adding: false,       // the "+ Add a cleaning" / "+ Add schedules" form is open
   editId: null,        // schedule being edited
+  sel: {},             // Schedules: ticked schedule ids (for Change… / Stop… on many at once)
+  bulk: false,         // the "Change N schedules" form is open
   repDays: 30,         // Reports: how many days back (including today)
   boardMode: null,     // "day" or "week" (remembered per browser; see hkBoardMode)
   repRows: null,       // Reports: the cleanings in that period
@@ -88,6 +90,8 @@ function hkShowSection(section) {
   HK.view = section;
   HK.adding = false;
   HK.editId = null;
+  HK.sel = {};
+  HK.bulk = false;
   hkLoad();
 }
 
@@ -221,7 +225,14 @@ async function hkLoad(quiet) {
   HK.workers = base[2].data;
   HK.unitTypes = base[3].data;
   if (day) HK.cleanings = day.data;
-  if (scheds) HK.schedules = scheds.data;
+  if (scheds) {
+    HK.schedules = scheds.data;
+    // Keep only ticks for schedules still on this building's list.
+    var keep = {};
+    HK.schedules.forEach(function(s) { if (HK.sel[s.id]) keep[s.id] = true; });
+    HK.sel = keep;
+    if (!Object.keys(keep).length) HK.bulk = false;
+  }
   if (rep) HK.repRows = rep.rows;
   hkRender();
 }
@@ -642,6 +653,8 @@ function hkSchedulesHtml() {
     Object.keys(list.reduce(function(m, s) { m[s.room_id] = 1; return m; }, {})).length + '</b> rooms' +
     (HK.canWork ? '<button type="button" class="config-btn hk-add-btn" data-hk="add">+ Add schedules</button>' : "") + '</div>';
   if (HK.adding) html += hkScheduleForm();
+  html += hkBulkBarHtml(list);
+  if (HK.bulk) html += hkBulkFormHtml();
   if (!list.length) {
     return html + '<div class="tk-empty"><p><b>No repeating cleanings yet.</b></p><p>' +
       (HK.rooms.length ? 'Use <b>+ Add schedules</b> — you can set up many rooms at once, e.g. every 1 Bedroom on floor 2, weekly on Tuesdays.'
@@ -650,13 +663,17 @@ function hkSchedulesHtml() {
   html += '<div class="hk-sched-table"><div class="hk-sched-row rm-row-head"><div>Room</div><div>Cleaning</div><div>How often</div><div>Day</div><div>Usually</div><div></div></div>';
   list.forEach(function(s) {
     if (HK.editId === s.id) { html += hkScheduleEditRow(s); return; }
-    html += '<div class="hk-sched-row"><div class="rm-name">' + escapeHtml(hkRoom(s.room_id).name) + '</div>' +
+    var tick = HK.canWork
+      ? '<input type="checkbox" class="hk-sel-box" data-hk="sel" data-id="' + s.id + '"' + (HK.sel[s.id] ? " checked" : "") +
+        ' aria-label="Select ' + escapeHtml(hkRoom(s.room_id).name) + '" />'
+      : "";
+    html += '<div class="hk-sched-row' + (HK.sel[s.id] ? " hk-sel-on" : "") + '"><label class="rm-name hk-sel-name">' + tick + escapeHtml(hkRoom(s.room_id).name) + '</label>' +
       '<div>' + escapeHtml(hkType(s.cleaning_type_id).name) + '</div>' +
       '<div>' + hkEveryLabel(s.interval_weeks) + '</div>' +
       '<div>' + HK_DAYS[s.weekday] + '</div>' +
       '<div>' + escapeHtml(hkWorkerName(s.housekeeper_id)) + '</div>' +
-      '<div class="rm-eq-actions">' + (HK.canWork && !HK.editId
-        ? '<button type="button" class="link-btn" data-hk="sched-edit" data-id="' + s.id + '">Edit</button>' +
+      '<div class="rm-eq-actions">' + (HK.canWork && !HK.editId && !HK.bulk
+        ?'<button type="button" class="link-btn" data-hk="sched-edit" data-id="' + s.id + '">Edit</button>' +
           '<button type="button" class="link-btn" data-hk="sched-stop" data-id="' + s.id + '">Stop</button>' : "") + '</div>' +
       (s.notes ? '<div class="hk-sched-note tk-muted">' + escapeHtml(s.notes) + '</div>' : "") +
     '</div>';
@@ -673,12 +690,8 @@ function hkEveryOptions(selected) {
 }
 
 function hkScheduleForm() {
-  var floors = {};
-  HK.rooms.forEach(function(r) { if (r.floor) floors[r.floor] = 1; });
   return '<form class="rm-add" data-hk="sched-form" autocomplete="off">' +
-    '<div class="hk-pick"><span class="tk-muted">Quick pick:</span>' +
-      '<select class="config-input" data-hk="pick-type"><option value="">Any unit type</option>' + (HK.unitTypes || []).map(function(t) { return '<option value="' + t.id + '">' + escapeHtml(t.name) + '</option>'; }).join("") + '<option value="__common">Common areas</option></select>' +
-      '<select class="config-input" data-hk="pick-floor"><option value="">Any floor</option>' + Object.keys(floors).sort(rmCompareNames).map(function(f) { return '<option>' + escapeHtml(f) + '</option>'; }).join("") + '</select>' +
+    '<div class="hk-pick"><span class="tk-muted">Quick pick:</span>' + hkPickSelectsHtml("pick") +
       '<button type="button" class="tk-tool-btn" data-hk="pick">Fill in those rooms</button></div>' +
     '<div class="rm-add-fields">' +
       '<label class="rm-field rm-field-wide">Rooms<input class="config-input" name="rooms" placeholder="e.g. 201-224, Lobby" required /></label>' +
@@ -703,6 +716,122 @@ function hkScheduleEditRow(s) {
     '<div class="rm-eq-actions"><button type="button" class="link-btn" data-hk="sched-edit-cancel">Cancel</button><button type="submit" class="config-btn">Save</button></div>' +
     '<div class="hk-sched-note"><input class="config-input" name="notes" value="' + escapeHtml(s.notes) + '" placeholder="Note (optional), e.g. resident prefers mornings" /></div>' +
   '</form>';
+}
+
+// ── Many schedules at once ───────────────────────────────────────────────────
+// Tick schedules (one by one, Select all, or Quick pick by unit type / floor),
+// then Change… (only the fields picked are applied) or Stop… them together.
+// Each one goes through the same rules as editing it by hand.
+
+// Quick pick's two dropdowns (unit type incl. "Common areas", floor).
+function hkPickSelectsHtml(prefix) {
+  var floors = {};
+  HK.rooms.forEach(function(r) { if (r.floor) floors[r.floor] = 1; });
+  return '<select class="config-input" data-hk="' + prefix + '-type"><option value="">Any unit type</option>' +
+      (HK.unitTypes || []).map(function(t) { return '<option value="' + t.id + '">' + escapeHtml(t.name) + '</option>'; }).join("") +
+      '<option value="__common">Common areas</option></select>' +
+    '<select class="config-input" data-hk="' + prefix + '-floor"><option value="">Any floor</option>' +
+      Object.keys(floors).sort(rmCompareNames).map(function(f) { return '<option>' + escapeHtml(f) + '</option>'; }).join("") + '</select>';
+}
+
+// The rooms matching a Quick pick (unit type or "__common", floor).
+function hkPickRooms(type, floor) {
+  return HK.rooms.filter(function(r) {
+    if (type === "__common") { if (r.kind !== "common") return false; }
+    else if (type && r.unit_type_id !== type) return false;
+    else if (!type && r.kind === "common") return false;
+    return !floor || r.floor === floor;
+  });
+}
+
+function hkSelectedIds() {
+  return HK.schedules.filter(function(s) { return HK.sel[s.id]; }).map(function(s) { return s.id; });
+}
+
+function hkBulkBarHtml(list) {
+  if (!HK.canWork || !list.length) return "";
+  var n = hkSelectedIds().length;
+  var all = n === list.length;
+  return '<div class="hk-bulk">' +
+    '<label class="hk-bulk-all"><input type="checkbox" data-hk="sel-all"' + (all ? " checked" : "") + (n && !all ? ' data-partial="1"' : "") + ' /> Select all</label>' +
+    '<span class="hk-pick hk-bulk-pick"><span class="tk-muted">or pick:</span>' + hkPickSelectsHtml("selpick") +
+      '<button type="button" class="tk-tool-btn" data-hk="sel-pick">Select those</button></span>' +
+    (n ? '<span class="hk-bulk-actions"><span class="hk-bulk-count"><b>' + n + '</b> selected</span>' +
+        (HK.bulk ? "" : '<button type="button" class="config-btn" data-hk="bulk-change">Change…</button>' +
+          '<button type="button" class="tk-tool-btn" data-hk="bulk-stop">Stop…</button>') +
+        '<button type="button" class="link-btn" data-hk="sel-clear">Clear</button></span>' : "") +
+  '</div>';
+}
+
+function hkBulkFormHtml() {
+  var n = hkSelectedIds().length;
+  var keep = '<option value="">Leave as is</option>';
+  return '<form class="rm-add hk-bulk-form" data-hk="bulk-form" autocomplete="off">' +
+    '<div class="rm-eq-form-title">Change ' + n + ' schedule' + (n === 1 ? "" : "s") + '</div>' +
+    '<p class="tk-muted hk-bulk-hint">Only what you change is applied; everything left as “Leave as is” stays the same on each schedule.</p>' +
+    '<div class="rm-add-fields">' +
+      '<label class="rm-field">Cleaning<select class="config-input" name="type">' + keep + hkTypeOptions(null) + '</select></label>' +
+      '<label class="rm-field">How often<select class="config-input" name="every">' + keep + hkEveryOptions(null) + '</select></label>' +
+      '<label class="rm-field">Day<select class="config-input" name="weekday">' + keep + hkDayOptions(null) + '</select></label>' +
+      '<label class="rm-field">Usually<select class="config-input" name="who"><option value="__keep">Leave as is</option>' + hkWorkerOptions(null, "No one") + '</select></label>' +
+      '<label class="rm-field rm-field-wide">Note<input class="config-input" name="notes" placeholder="Leave as is" /></label>' +
+    '</div>' +
+    '<p class="tk-muted hk-bulk-hint">A new day or frequency starts from the next such day; upcoming cleanings nobody has started are moved, past ones stay on record.</p>' +
+    '<div class="rm-add-foot"><span></span><span><button type="button" class="tk-tool-btn" data-hk="bulk-cancel">Cancel</button> <button type="submit" class="config-btn">Save changes</button></span></div>' +
+  '</form>';
+}
+
+async function hkBulkSave(f) {
+  var ids = hkSelectedIds();
+  var type = f.type.value, every = f.every.value, weekday = f.weekday.value, who = f.who.value, note = f.notes.value.trim();
+  if (!type && !every && !weekday && who === "__keep" && !note) { alert("Nothing to change yet — pick at least one thing to change."); return; }
+  var today = hkToday();
+  var jobs = [];
+  ids.forEach(function(id) {
+    var s = HK.schedules.find(function(x) { return x.id === id; });
+    var change = {};
+    if (type && type !== s.cleaning_type_id) change.cleaning_type_id = type;
+    if (who !== "__keep" && (who || null) !== s.housekeeper_id) change.housekeeper_id = who || null;
+    if (note && note !== s.notes) change.notes = note;
+    var wd = weekday ? +weekday : s.weekday, ev = every ? +every : s.interval_weeks;
+    if (wd !== s.weekday) change.weekday = wd;
+    if (ev !== s.interval_weeks) change.interval_weeks = ev;
+    // A new day or frequency starts counting from the next such day (as when editing one).
+    if (change.weekday || change.interval_weeks) change.start_date = hkNextWeekday(today, wd);
+    if (Object.keys(change).length) jobs.push({ id: id, change: change });
+  });
+  if (!jobs.length) { HK.bulk = false; hkRender(); alert("Those schedules already match — nothing needed changing."); return; }
+  var btn = f.querySelector("[type='submit']");
+  btn.disabled = true;
+  btn.textContent = "Saving…";
+  var failed = [];
+  for (var i = 0; i < jobs.length; i += 10) {
+    var res = await Promise.all(jobs.slice(i, i + 10).map(function(j) {
+      return sb.from("cleaning_schedules").update(j.change).eq("id", j.id).then(function(r) { return { id: j.id, error: r.error }; });
+    }));
+    res.forEach(function(r) { if (r.error) failed.push(r); });
+  }
+  HK.bulk = false;
+  if (failed.length) {
+    var keep = {};
+    failed.forEach(function(r) { keep[r.id] = true; });
+    HK.sel = keep;   // leave the ones that didn't save ticked, to try again
+    hkFail("Saved " + (jobs.length - failed.length) + " of " + jobs.length + ". The rest are still ticked", failed[0].error);
+  } else {
+    HK.sel = {};
+  }
+  hkLoad();
+}
+
+async function hkBulkStop() {
+  var ids = hkSelectedIds();
+  if (!ids.length) return;
+  if (!confirm("Stop " + ids.length + " schedule" + (ids.length === 1 ? "" : "s") + "? Upcoming cleanings nobody has started are cancelled; past ones stay on record.")) return;
+  var res = await sb.from("cleaning_schedules").update({ archived_at: new Date().toISOString() }).in("id", ids);
+  if (res.error) { hkFail("Couldn't stop them", res.error); return; }
+  HK.sel = {};
+  HK.bulk = false;
+  hkLoad();
 }
 
 // "201-224, Lobby" → the matching rooms on the list (and any names not found).
@@ -1046,7 +1175,7 @@ function hkWire() {
     }
     var what = t.getAttribute("data-hk");
     if (what === "retry") hkLoad();
-    else if (what === "view") { HK.view = t.getAttribute("data-value"); HK.adding = false; HK.editId = null; hkLoad(); }
+    else if (what === "view") { HK.view = t.getAttribute("data-value"); HK.adding = false; HK.editId = null; HK.sel = {}; HK.bulk = false; hkLoad(); }
     else if (what === "day") { HK.date = hkAddDays(HK.date, +t.getAttribute("data-value")); hkLoad(); }
     else if (what === "today") { HK.date = hkToday(); hkLoad(); }
     else if (what === "mode") hkSetBoardMode(t.getAttribute("data-value"));
@@ -1063,21 +1192,41 @@ function hkWire() {
     else if (what === "sched-stop") hkStopSchedule(t.getAttribute("data-id"));
     else if (what === "pick") {
       var f = root.querySelector("[data-hk='sched-form']");
-      var type = root.querySelector("[data-hk='pick-type']").value, floor = root.querySelector("[data-hk='pick-floor']").value;
-      var picked = HK.rooms.filter(function(r) {
-        if (type === "__common") { if (r.kind !== "common") return false; }
-        else if (type && r.unit_type_id !== type) return false;
-        else if (!type && r.kind === "common") return false;
-        return !floor || r.floor === floor;
-      });
+      var picked = hkPickRooms(root.querySelector("[data-hk='pick-type']").value, root.querySelector("[data-hk='pick-floor']").value);
       f.rooms.value = picked.map(function(r) { return r.name; }).join(", ");
       hkUpdateSchedPreview();
     }
+    else if (what === "sel-pick") {
+      var rooms = {};
+      hkPickRooms(root.querySelector("[data-hk='selpick-type']").value, root.querySelector("[data-hk='selpick-floor']").value)
+        .forEach(function(r) { rooms[r.id] = true; });
+      HK.sel = {};
+      HK.schedules.forEach(function(s) { if (rooms[s.room_id]) HK.sel[s.id] = true; });
+      if (!hkSelectedIds().length) alert("No schedules for rooms like that.");
+      HK.editId = null;
+      hkRender();
+    }
+    else if (what === "sel-clear") { HK.sel = {}; HK.bulk = false; hkRender(); }
+    else if (what === "bulk-change") { HK.bulk = true; HK.editId = null; hkRender(); }
+    else if (what === "bulk-cancel") { HK.bulk = false; hkRender(); }
+    else if (what === "bulk-stop") hkBulkStop();
   });
   root.addEventListener("change", function(e) {
     var t = e.target;
     if (t.matches("[data-hk='building']")) { rememberCommunity(t.value); HK.code = t.value; HK.date = hkToday(); HK.adding = false; hkLoad(); return; }
     if (t.matches("[data-hk='date']") && t.value) { HK.date = t.value; hkLoad(); return; }
+    if (t.matches("[data-hk='sel']")) {
+      if (t.checked) HK.sel[t.getAttribute("data-id")] = true; else delete HK.sel[t.getAttribute("data-id")];
+      if (!hkSelectedIds().length) HK.bulk = false;
+      hkRender();
+      return;
+    }
+    if (t.matches("[data-hk='sel-all']")) {
+      HK.sel = {};
+      if (t.checked) HK.schedules.forEach(function(s) { HK.sel[s.id] = true; }); else HK.bulk = false;
+      hkRender();
+      return;
+    }
     if (t.closest("[data-hk='sched-form']")) hkUpdateSchedPreview();
   });
   root.addEventListener("input", function(e) {
@@ -1089,5 +1238,9 @@ function hkWire() {
     if (f === "add-form") hkAddCleaning(e.target);
     else if (f === "sched-form") hkAddSchedules(e.target);
     else if (f === "sched-edit-form") hkSaveSchedule(e.target);
+    else if (f === "bulk-form") hkBulkSave(e.target);
   });
+  // "Select all" shows a dash when only some are ticked.
+  var all = root.querySelector("[data-hk='sel-all'][data-partial]");
+  if (all) all.indeterminate = true;
 }
