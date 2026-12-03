@@ -135,9 +135,55 @@ function hkWeekday(ymd) {   // 1 = Monday … 7 = Sunday
 
 // The first `weekday` on or after a day.
 function hkNextWeekday(fromYmd, weekday) {
+  return hkNextDayIn(fromYmd, [weekday]);
+}
+
+// The first day on or after `fromYmd` that's one of `days` (1 = Monday … 7 = Sunday).
+function hkNextDayIn(fromYmd, days) {
   var d = fromYmd;
-  for (var i = 0; i < 7 && hkWeekday(d) !== weekday; i++) d = hkAddDays(d, 1);
+  for (var i = 0; i < 7 && days.indexOf(hkWeekday(d)) === -1; i++) d = hkAddDays(d, 1);
   return d;
+}
+
+// A schedule's days of the week (older ones only had `weekday`).
+function hkDaysOf(s) {
+  return s.weekdays && s.weekdays.length ? s.weekdays : [s.weekday];
+}
+
+var HK_DAY_SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+// "Every day", "Mon–Fri", "Sat & Sun", "Tuesday", "Mon, Wed, Fri".
+function hkDaysLabel(days) {
+  var k = days.slice().sort().join(",");
+  if (k === "1,2,3,4,5,6,7") return "Every day";
+  if (k === "1,2,3,4,5") return "Mon–Fri";
+  if (k === "6,7") return "Sat & Sun";
+  if (days.length === 1) return HK_DAYS[days[0]];
+  return days.slice().sort().map(function(d) { return HK_DAY_SHORT[d]; }).join(", ");
+}
+
+// Mon–Sun tick boxes plus "Every day" / "Mon–Fri" shortcuts, for a form.
+function hkDayTicks(selected) {
+  return '<span class="hk-days">' + [1, 2, 3, 4, 5, 6, 7].map(function(d) {
+      return '<label class="hk-day"><input type="checkbox" name="day" value="' + d + '"' + (selected.indexOf(d) !== -1 ? " checked" : "") + ' />' + HK_DAY_SHORT[d] + '</label>';
+    }).join("") +
+    '<button type="button" class="link-btn" data-hk="days-set" data-value="1,2,3,4,5,6,7">Every day</button>' +
+    '<button type="button" class="link-btn" data-hk="days-set" data-value="1,2,3,4,5">Mon–Fri</button></span>';
+}
+
+function hkSameDays(a, b) {
+  return a.slice().sort().join(",") === b.slice().sort().join(",");
+}
+
+// "every week on Tuesdays", "every day", "every 2 weeks on Mon–Fri".
+function hkSchedPhrase(every, days) {
+  var label = hkDaysLabel(days);
+  if (label === "Every day") return every === 1 ? "every day" : hkEveryLabel(every).toLowerCase() + ", every day";
+  return hkEveryLabel(every).toLowerCase() + " on " + (days.length === 1 ? HK_DAYS[days[0]] + "s" : label);
+}
+
+function hkTickedDays(form) {
+  return Array.prototype.slice.call(form.querySelectorAll("[name='day']:checked")).map(function(b) { return +b.value; });
 }
 
 function hkDateLabel(ymd) {
@@ -865,7 +911,7 @@ function hkEveryLabel(n) {
 
 function hkSchedulesHtml() {
   var list = HK.schedules.slice().sort(function(a, b) {
-    return rmCompareNames(hkRoom(a.room_id).name, hkRoom(b.room_id).name) || a.weekday - b.weekday;
+    return rmCompareNames(hkRoom(a.room_id).name, hkRoom(b.room_id).name) || hkDaysOf(a)[0] - hkDaysOf(b)[0];
   });
   var html = '<div class="hk-summary"><b>' + list.length + '</b> repeating cleaning' + (list.length === 1 ? "" : "s") + ' across <b>' +
     Object.keys(list.reduce(function(m, s) { m[s.room_id] = 1; return m; }, {})).length + '</b> rooms' +
@@ -878,7 +924,7 @@ function hkSchedulesHtml() {
       (HK.rooms.length ? 'Use <b>+ Add schedules</b> — you can set up many rooms at once, e.g. every 1 Bedroom on floor 2, weekly on Tuesdays.'
         : 'Add the building\'s rooms under <b>Maintenance → Rooms</b> first.') + '</p></div>';
   }
-  html += '<div class="hk-sched-table"><div class="hk-sched-row rm-row-head"><div>Room</div><div>Cleaning</div><div>How often</div><div>Day</div><div>Usually</div><div></div></div>';
+  html += '<div class="hk-sched-table"><div class="hk-sched-row rm-row-head"><div>Room</div><div>Cleaning</div><div>How often</div><div>Days</div><div>Usually</div><div></div></div>';
   list.forEach(function(s) {
     if (HK.editId === s.id) { html += hkScheduleEditRow(s); return; }
     var tick = HK.canWork
@@ -888,7 +934,7 @@ function hkSchedulesHtml() {
     html += '<div class="hk-sched-row' + (HK.sel[s.id] ? " hk-sel-on" : "") + '"><label class="rm-name hk-sel-name">' + tick + escapeHtml(hkRoom(s.room_id).name) + '</label>' +
       '<div>' + escapeHtml(hkType(s.cleaning_type_id).name) + '</div>' +
       '<div>' + hkEveryLabel(s.interval_weeks) + '</div>' +
-      '<div>' + HK_DAYS[s.weekday] + '</div>' +
+      '<div>' + hkDaysLabel(hkDaysOf(s)) + '</div>' +
       '<div>' + escapeHtml(hkWorkerName(s.housekeeper_id)) + '</div>' +
       '<div class="rm-eq-actions">' + (HK.canWork && !HK.editId && !HK.bulk
         ?'<button type="button" class="link-btn" data-hk="sched-edit" data-id="' + s.id + '">Edit</button>' +
@@ -916,7 +962,7 @@ function hkScheduleForm() {
       '<label class="rm-field rm-field-wide">Rooms<input class="config-input" name="rooms" placeholder="e.g. 201-224, Lobby" required /></label>' +
       '<label class="rm-field">Cleaning<select class="config-input" name="type">' + hkTypeOptions(null) + '</select></label>' +
       '<label class="rm-field">How often<select class="config-input" name="every">' + hkEveryOptions(1) + '</select></label>' +
-      '<label class="rm-field">Day<select class="config-input" name="weekday">' + hkDayOptions(hkWeekday(hkToday())) + '</select></label>' +
+      '<div class="rm-field rm-field-wide">Days' + hkDayTicks([hkWeekday(hkToday())]) + '</div>' +
       '<label class="rm-field">Starting<input class="config-input" type="date" name="start" value="' + hkToday() + '" /></label>' +
       '<label class="rm-field">Usually<select class="config-input" name="who">' + hkWorkerOptions(null, "No one yet") + '</select></label>' +
     '</div>' +
@@ -930,7 +976,7 @@ function hkScheduleEditRow(s) {
     '<div class="rm-name">' + escapeHtml(hkRoom(s.room_id).name) + '</div>' +
     '<div><select class="config-input" name="type">' + hkTypeOptions(s.cleaning_type_id) + '</select></div>' +
     '<div><select class="config-input" name="every">' + hkEveryOptions(s.interval_weeks) + '</select></div>' +
-    '<div><select class="config-input" name="weekday">' + hkDayOptions(s.weekday) + '</select></div>' +
+    '<div>' + hkDayTicks(hkDaysOf(s)) + '</div>' +
     '<div><select class="config-input" name="who">' + hkWorkerOptions(s.housekeeper_id, "No one yet") + '</select></div>' +
     '<div class="rm-eq-actions"><button type="button" class="link-btn" data-hk="sched-edit-cancel">Cancel</button><button type="submit" class="config-btn">Save</button></div>' +
     '<div class="hk-sched-note"><input class="config-input" name="notes" value="' + escapeHtml(s.notes) + '" placeholder="Note (optional), e.g. resident prefers mornings" /></div>' +
@@ -1020,7 +1066,9 @@ function hkBulkFormHtml() {
     '<div class="rm-add-fields">' +
       '<label class="rm-field">Cleaning<select class="config-input" name="type">' + keep + hkTypeOptions(null) + '</select></label>' +
       '<label class="rm-field">How often<select class="config-input" name="every">' + keep + hkEveryOptions(null) + '</select></label>' +
-      '<label class="rm-field">Day<select class="config-input" name="weekday">' + keep + hkDayOptions(null) + '</select></label>' +
+      '<label class="rm-field">Days<select class="config-input" name="weekday">' + keep +
+        [["1,2,3,4,5,6,7", "Every day"], ["1,2,3,4,5", "Mon–Fri"], ["6,7", "Sat & Sun"]].map(function(o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join("") +
+        hkDayOptions(null) + '</select></label>' +
       '<label class="rm-field">Usually<select class="config-input" name="who"><option value="__keep">Leave as is</option>' + hkWorkerOptions(null, "No one") + '</select></label>' +
       '<label class="rm-field rm-field-wide">Note<input class="config-input" name="notes" placeholder="Leave as is" /></label>' +
     '</div>' +
@@ -1041,11 +1089,11 @@ async function hkBulkSave(f) {
     if (type && type !== s.cleaning_type_id) change.cleaning_type_id = type;
     if (who !== "__keep" && (who || null) !== s.housekeeper_id) change.housekeeper_id = who || null;
     if (note && note !== s.notes) change.notes = note;
-    var wd = weekday ? +weekday : s.weekday, ev = every ? +every : s.interval_weeks;
-    if (wd !== s.weekday) change.weekday = wd;
+    var wd = weekday ? weekday.split(",").map(Number) : hkDaysOf(s), ev = every ? +every : s.interval_weeks;
+    if (!hkSameDays(wd, hkDaysOf(s))) change.weekdays = wd;
     if (ev !== s.interval_weeks) change.interval_weeks = ev;
-    // A new day or frequency starts counting from the next such day (as when editing one).
-    if (change.weekday || change.interval_weeks) change.start_date = hkNextWeekday(today, wd);
+    // New days or frequency start counting from the next such day (as when editing one).
+    if (change.weekdays || change.interval_weeks) change.start_date = hkNextDayIn(today, wd);
     if (Object.keys(change).length) jobs.push({ id: id, change: change });
   });
   if (!jobs.length) { HK.bulk = false; hkRender(); alert("Those schedules already match — nothing needed changing."); return; }
@@ -1099,10 +1147,11 @@ function hkUpdateSchedPreview() {
   if (!f) return;
   var p = hkParseRooms(f.rooms.value);
   var out = f.querySelector(".hk-sched-preview");
-  var weekday = +f.weekday.value;
-  var first = hkNextWeekday(f.start.value || hkToday(), weekday);
+  var days = hkTickedDays(f);
   var bits = [];
-  if (p.rooms.length) bits.push(p.rooms.length + " room" + (p.rooms.length === 1 ? "" : "s") + ", " + hkEveryLabel(+f.every.value).toLowerCase() + " on " + HK_DAYS[weekday] + "s, first on " + hkDateLabel(first));
+  if (!days.length) bits.push("Tick at least one day");
+  else if (p.rooms.length) bits.push(p.rooms.length + " room" + (p.rooms.length === 1 ? "" : "s") + ", " + hkSchedPhrase(+f.every.value, days) +
+    ", first on " + hkDateLabel(hkNextDayIn(f.start.value || hkToday(), days)));
   if (p.missing.length) bits.push("Not on the room list: " + p.missing.slice(0, 6).join(", ") + (p.missing.length > 6 ? "…" : ""));
   out.textContent = bits.join(" · ") || "Type room numbers or a range, or use Quick pick.";
 }
@@ -1111,11 +1160,12 @@ async function hkAddSchedules(f) {
   var p = hkParseRooms(f.rooms.value);
   if (!p.rooms.length) { alert("None of those rooms are on the room list."); return; }
   if (p.missing.length && !confirm("These aren't on the room list and will be left out: " + p.missing.join(", ") + ". Add the rest?")) return;
-  var weekday = +f.weekday.value;
-  var start = hkNextWeekday(f.start.value || hkToday(), weekday);
+  var days = hkTickedDays(f);
+  if (!days.length) { alert("Tick at least one day of the week."); return; }
+  var start = hkNextDayIn(f.start.value || hkToday(), days);
   var rows = p.rooms.map(function(r) {
     return { room_id: r.id, property_code: HK.code, cleaning_type_id: f.type.value, interval_weeks: +f.every.value,
-      weekday: weekday, start_date: start, housekeeper_id: f.who.value || null };
+      weekday: days[0], weekdays: days, start_date: start, housekeeper_id: f.who.value || null };
   });
   var btn = f.querySelector("[type='submit']");
   btn.disabled = true;
@@ -1127,10 +1177,11 @@ async function hkAddSchedules(f) {
 
 async function hkSaveSchedule(f) {
   var s = HK.schedules.find(function(x) { return x.id === f.getAttribute("data-id"); });
-  var weekday = +f.weekday.value, every = +f.every.value;
-  var change = { cleaning_type_id: f.type.value, housekeeper_id: f.who.value || null, notes: f.notes.value.trim(), weekday: weekday, interval_weeks: every };
-  // A new day or frequency starts counting from the next such day.
-  if (weekday !== s.weekday || every !== s.interval_weeks) change.start_date = hkNextWeekday(hkToday(), weekday);
+  var days = hkTickedDays(f), every = +f.every.value;
+  if (!days.length) { alert("Tick at least one day of the week."); return; }
+  var change = { cleaning_type_id: f.type.value, housekeeper_id: f.who.value || null, notes: f.notes.value.trim(), weekdays: days, interval_weeks: every };
+  // New days or frequency start counting from the next such day.
+  if (!hkSameDays(days, hkDaysOf(s)) || every !== s.interval_weeks) change.start_date = hkNextDayIn(hkToday(), days);
   var res = await sb.from("cleaning_schedules").update(change).eq("id", s.id);
   if (res.error) { hkFail("Couldn't save", res.error); return; }
   HK.editId = null;
@@ -1139,8 +1190,8 @@ async function hkSaveSchedule(f) {
 
 async function hkStopSchedule(id) {
   var s = HK.schedules.find(function(x) { return x.id === id; });
-  if (!confirm("Stop the " + hkEveryLabel(s.interval_weeks).toLowerCase() + " " + hkType(s.cleaning_type_id).name + " for " + hkRoom(s.room_id).name +
-    " on " + HK_DAYS[s.weekday] + "s? Upcoming cleanings nobody has started are cancelled; past ones stay on record.")) return;
+  if (!confirm("Stop the " + hkType(s.cleaning_type_id).name + " for " + hkRoom(s.room_id).name + ", " +
+    hkSchedPhrase(s.interval_weeks, hkDaysOf(s)) + "? Upcoming cleanings nobody has started are cancelled; past ones stay on record.")) return;
   var res = await sb.from("cleaning_schedules").update({ archived_at: new Date().toISOString() }).eq("id", id);
   if (res.error) { hkFail("Couldn't stop it", res.error); return; }
   hkLoad();
@@ -1443,6 +1494,11 @@ function hkWire() {
     else if (what === "sched-stop") hkStopSchedule(t.getAttribute("data-id"));
     else if (what === "pick") hkFillPicked(root);
     else if (what === "cal-print") hkPrintCalendar();
+    else if (what === "days-set") {
+      var want = t.getAttribute("data-value").split(",");
+      t.closest("form").querySelectorAll("[name='day']").forEach(function(b) { b.checked = want.indexOf(b.value) !== -1; });
+      hkUpdateSchedPreview();
+    }
     else if (what === "prn") { HK.prn = true; hkRender(); var prnBox = root.ownerDocument.querySelector(".hk [data-hk='prn-form'] [name='room']"); if (prnBox) prnBox.focus(); }
     else if (what === "prn-cancel") { HK.prn = false; hkRender(); }
     else if (what === "sel-pick") {

@@ -948,13 +948,10 @@ async function rmReviewMatch(spelling, roomId) {
 function rmCleaningSectionHtml(C) {
   var typeName = function(id) { var t = C.types.find(function(x) { return x.id === id; }); return t ? t.name : "Cleaning"; };
   var who = function(id) { if (!id) return "unassigned"; var w = C.workers.find(function(x) { return x.id === id; }); return w ? w.name : "someone no longer here"; };
-  var days = ["", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
-  var every = { 1: "every week", 2: "every 2 weeks", 4: "every 4 weeks" };
   var html = '<div class="rm-section"><div class="rm-section-title">Cleaning</div>';
   html += C.schedules.length
     ? '<ul class="rm-clean-sched">' + C.schedules.map(function(s) {
-        return '<li><b>' + escapeHtml(typeName(s.cleaning_type_id)) + '</b> · ' + (every[s.interval_weeks] || "every " + s.interval_weeks + " weeks") +
-          ' on ' + days[s.weekday] + ' · usually ' + escapeHtml(who(s.housekeeper_id)) + (s.notes ? ' <span class="tk-muted">— ' + escapeHtml(s.notes) + '</span>' : "") + '</li>';
+        return '<li><b>' + escapeHtml(typeName(s.cleaning_type_id)) + '</b> · ' + hkSchedPhrase(s.interval_weeks, hkDaysOf(s)) + ' · usually ' + escapeHtml(who(s.housekeeper_id)) + (s.notes ? ' <span class="tk-muted">— ' + escapeHtml(s.notes) + '</span>' : "") + '</li>';
       }).join("") + '</ul>'
     : '<p class="tk-muted">No repeating cleaning set up for this room.</p>';
   if (C.recent.length) {
