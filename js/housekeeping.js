@@ -30,6 +30,7 @@ var HK = {
   rooms: [], types: [], workers: [], cleanings: [], schedules: [],
   showCancelled: false,
   adding: false,       // the "+ Add a cleaning" / "+ Add schedules" form is open
+  prn: false,          // My rooms: the "+ Extra cleaning (PRN)" form is open
   editId: null,        // schedule being edited
   sel: {},             // Schedules: ticked schedule ids (for Change… / Stop… on many at once)
   bulk: false,         // the "Change N schedules" form is open
@@ -89,6 +90,7 @@ function hkOpen(el, mode, codes, code, section) {
 function hkShowSection(section) {
   HK.view = section;
   HK.adding = false;
+  HK.prn = false;
   HK.editId = null;
   HK.sel = {};
   HK.bulk = false;
@@ -100,7 +102,7 @@ function hkStartTimer() {
   if (HK.timer) clearInterval(HK.timer);
   HK.timer = setInterval(function() {
     if (!HK.el || !HK.el.offsetParent || document.hidden) return;
-    if (HK.view === "schedules" || HK.view === "reports" || HK.adding || HK.el.querySelector(".tk-modal")) return;
+    if (HK.view === "schedules" || HK.view === "reports" || HK.adding || HK.prn || HK.el.querySelector(".tk-modal")) return;
     hkLoad(true);
   }, 60000);
 }
@@ -162,6 +164,43 @@ function hkStatus(c) {
   return "todo";
 }
 
+// The building's calendar day a moment fell on ("YYYY-MM-DD").
+function hkLocalDay(ts) {
+  return new Date(ts).toLocaleDateString("en-CA", { timeZone: hkTz() });
+}
+
+// The day a cleaning shows on: the day it was really done, or (if it isn't
+// done yet) the day it was due. A cleaning due Tuesday but done Thursday shows
+// on Thursday, marked "was due Tue".
+function hkShownDate(c) {
+  return c.finished_at ? hkLocalDay(c.finished_at) : c.clean_date;
+}
+
+// A time, with the date in front when it isn't on `day`.
+function hkWhen(ts, day) {
+  if (!ts) return "";
+  return (hkLocalDay(ts) !== day ? hkShortDate(hkLocalDay(ts)) + ", " : "") + hkTime(ts);
+}
+
+function hkWorkerIdByName(name) {
+  if (!name) return null;
+  var w = HK.workers.find(function(x) { return x.name === name; });
+  return w ? w.id : null;
+}
+
+// Who a cleaning belongs to on the board, My rooms and the reports: whoever
+// tapped Done (or Start, while it's in progress) — not necessarily the person
+// it was scheduled for. Not started, or skipped: the person it's assigned to.
+function hkDoerId(c) {
+  var name = c.finished_at ? c.finished_by_name : (c.started_at && !c.skipped_at ? c.started_by_name : null);
+  return (name && hkWorkerIdByName(name)) || c.housekeeper_id || null;
+}
+
+// " by Jane" when someone other than the assigned housekeeper tapped the button.
+function hkBy(name, c) {
+  return name && (!c.housekeeper_id || hkWorkerIdByName(name) !== c.housekeeper_id) ? " by " + escapeHtml(name) : "";
+}
+
 function hkMinutes(c) {
   if (!c.started_at || !c.finished_at) return null;
   return Math.max(0, Math.round((new Date(c.finished_at) - new Date(c.started_at)) / 60000));
@@ -172,14 +211,15 @@ function hkStatusLine(c) {
   if (st === "done") {
     var m = hkMinutes(c), target = hkType(c.cleaning_type_id).target_minutes;
     var over = m != null && target && m > target;
-    return '<span class="hk-st hk-st-done">✓ Done ' + hkTime(c.finished_at) + (m != null ? ' · <span class="' + (over ? "hk-over" : "") + '">' + m + ' min</span>' : "") + '</span>';
+    return '<span class="hk-st hk-st-done">✓ Done ' + hkTime(c.finished_at) + hkBy(c.finished_by_name, c) +
+      (m != null ? ' · <span class="' + (over ? "hk-over" : "") + '">' + m + ' min</span>' : "") + '</span>';
   }
   // A past day's cleaning nobody finished or skipped was missed.
   if ((st === "started" || st === "todo") && c.clean_date < hkToday()) {
-    return '<span class="hk-st hk-over">Missed' + (st === "started" ? " · started " + hkTime(c.started_at) + ", not finished" : "") + '</span>';
+    return '<span class="hk-st hk-over">Missed' + (st === "started" ? " · started " + hkWhen(c.started_at, c.clean_date) + hkBy(c.started_by_name, c) + ", not finished" : "") + '</span>';
   }
-  if (st === "started") return '<span class="hk-st hk-st-started">▶ Started ' + hkTime(c.started_at) + '</span>';
-  if (st === "skipped") return '<span class="hk-st hk-st-skipped">Skipped · ' + escapeHtml(c.skip_reason || "") + '</span>';
+  if (st === "started") return '<span class="hk-st hk-st-started">▶ Started ' + hkWhen(c.started_at, c.clean_date) + hkBy(c.started_by_name, c) + '</span>';
+  if (st === "skipped") return '<span class="hk-st hk-st-skipped">Skipped' + hkBy(c.skipped_by_name, c) + ' · ' + escapeHtml(c.skip_reason || "") + '</span>';
   if (st === "cancelled") return '<span class="hk-st">Cancelled · ' + escapeHtml(c.cancel_reason || "") + '</span>';
   return '<span class="hk-st hk-st-todo">○ Not started</span>';
 }
@@ -216,7 +256,7 @@ async function hkLoad(quiet) {
     var made = await Promise.all(days.map(function(d) { return sb.rpc("ensure_cleanings", { p_code: HK.code, p_date: d }); }));
     var bad = made.find(function(m) { return m.error; });
     if (bad) return hkLoadFailed(seq, bad.error);
-    day = await sb.from("cleanings").select("*").eq("property_code", HK.code).gte("clean_date", days[0]).lte("clean_date", days[days.length - 1]);
+    day = await hkFetchCleanings(days[0], days[days.length - 1]);
     if (day.error) return hkLoadFailed(seq, day.error);
   }
   if (seq !== HK.loadSeq) return;
@@ -243,15 +283,36 @@ async function hkFetchReportRows() {
   var to = hkToday(), from = hkAddDays(to, -(HK.repDays - 1));
   var made = await sb.rpc("ensure_cleanings_range", { p_code: HK.code, p_from: from, p_to: to });
   if (made.error) return { error: made.error };
-  var rows = [];
-  for (var off = 0; ; off += 1000) {
-    var res = await sb.from("cleanings").select("*").eq("property_code", HK.code)
-      .gte("clean_date", from).lte("clean_date", to).order("id").range(off, off + 999);
-    if (res.error) return { error: res.error };
-    rows = rows.concat(res.data);
-    if (res.data.length < 1000) break;
-  }
-  return { rows: rows, from: from, to: to };
+  var res = await hkFetchCleanings(from, to);
+  if (res.error) return { error: res.error };
+  return { rows: res.data, from: from, to: to };
+}
+
+// Every cleaning that shows from day `from` to day `to`: the ones due then
+// that aren't done yet (or were done the same days), plus the ones really
+// done then, whenever they were due (see hkShownDate).
+async function hkFetchCleanings(from, to) {
+  var byId = {};
+  var all = async function(query) {
+    for (var off = 0; ; off += 1000) {
+      var res = await query().order("id").range(off, off + 999);
+      if (res.error) return res.error;
+      res.data.forEach(function(c) { byId[c.id] = c; });
+      if (res.data.length < 1000) return null;
+    }
+  };
+  var errs = await Promise.all([
+    all(function() { return sb.from("cleanings").select("*").eq("property_code", HK.code).gte("clean_date", from).lte("clean_date", to); }),
+    // A day either side covers every time zone; the exact day is checked below.
+    all(function() { return sb.from("cleanings").select("*").eq("property_code", HK.code)
+      .gte("finished_at", hkAddDays(from, -1) + "T00:00:00Z").lt("finished_at", hkAddDays(to, 2) + "T00:00:00Z"); })
+  ]);
+  var err = errs.find(function(e) { return e; });
+  if (err) return { error: err };
+  return { data: Object.keys(byId).map(function(k) { return byId[k]; }).filter(function(c) {
+    var d = hkShownDate(c);
+    return d >= from && d <= to;
+  }) };
 }
 
 function hkLoadFailed(seq, err) {
@@ -362,7 +423,7 @@ function hkWeekHtml() {
       (HK.rooms.length ? 'Set up repeating cleanings under <b>Schedules</b>.' : 'Add the building\'s rooms under <b>Maintenance → Rooms</b> first.') + '</p></div>';
   }
   var people = {};
-  all.forEach(function(c) { people[c.housekeeper_id || ""] = 1; });
+  all.forEach(function(c) { people[hkDoerId(c) || ""] = 1; });
   var keys = Object.keys(people).sort(function(a, b) {
     if (!a) return 1; if (!b) return -1;
     return hkWorkerName(a).localeCompare(hkWorkerName(b));
@@ -375,17 +436,17 @@ function hkWeekHtml() {
   };
   html += '<div class="hk-week-wrap"><table class="hk-week"><thead><tr><th class="hk-week-who">Housekeeper</th>' +
     days.map(function(d) {
-      var n = live.filter(function(c) { return c.clean_date === d; });
+      var n = live.filter(function(c) { return hkShownDate(c) === d; });
       return '<th class="' + (d === today ? "hk-week-today" : "") + '"><button type="button" class="hk-week-day" data-hk="goto-day" data-value="' + d + '">' +
         new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }) + ' <span>' + hkShortDate(d) + '</span></button>' +
         '<div class="hk-week-count">' + finished(n) + ' / ' + n.length + '</div></th>';
     }).join("") + '<th>Week</th></tr></thead><tbody>' +
     keys.map(function(k) {
-      var mine = all.filter(function(c) { return (c.housekeeper_id || "") === k; });
+      var mine = all.filter(function(c) { return (hkDoerId(c) || "") === k; });
       var mineLive = mine.filter(function(c) { return !c.cancelled_at; });
       return '<tr' + (k ? "" : ' class="hk-week-unassigned"') + '><th class="hk-week-who">' + escapeHtml(hkWorkerName(k)) + '</th>' +
         days.map(function(d) {
-          var list = mine.filter(function(c) { return c.clean_date === d; });
+          var list = mine.filter(function(c) { return hkShownDate(c) === d; });
           var n = list.filter(function(c) { return !c.cancelled_at; });
           return '<td class="' + (d === today ? "hk-week-today" : "") + '">' + (list.length
             ? '<button type="button" class="hk-week-count" data-hk="goto-day" data-value="' + d + '">' + finished(n) + ' / ' + n.length + '</button>' + cell(list)
@@ -424,7 +485,7 @@ function hkBoardHtml() {
   }
   // One column per housekeeper with cleanings that day, Unassigned last.
   var groups = {};
-  shown.forEach(function(c) { var k = c.housekeeper_id || ""; (groups[k] = groups[k] || []).push(c); });
+  shown.forEach(function(c) { var k = hkDoerId(c) || ""; (groups[k] = groups[k] || []).push(c); });
   var keys = Object.keys(groups).sort(function(a, b) {
     if (!a) return 1; if (!b) return -1;
     return hkWorkerName(a).localeCompare(hkWorkerName(b));
@@ -437,11 +498,19 @@ function hkBoardHtml() {
       list.map(function(c) {
         return '<button type="button" class="hk-card hk-card-' + hkTagClass(c) + '" data-hk="open" data-id="' + c.id + '">' +
           '<span class="hk-card-room">' + escapeHtml(hkRoom(c.room_id).name) + '</span>' +
-          '<span class="hk-card-type">' + escapeHtml(hkType(c.cleaning_type_id).name) + (c.schedule_id ? "" : " · one-off") + '</span>' +
+          '<span class="hk-card-type">' + hkTypeLabel(c) + '</span>' +
           hkStatusLine(c) + '</button>';
       }).join("") + '</div>';
   }).join("") + '</div>';
   return html;
+}
+
+// "Standard clean · one-off · was due Tue, Dec 1" under a card's room name.
+function hkTypeLabel(c) {
+  var late = hkShownDate(c) !== c.clean_date;
+  return escapeHtml(hkType(c.cleaning_type_id).name) + (c.schedule_id ? "" : " · one-off") +
+    (late ? ' · <span class="' + (c.clean_date < hkShownDate(c) ? "hk-over" : "") + '">was due ' +
+      escapeHtml(new Date(c.clean_date + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" })) + '</span>' : "");
 }
 
 function hkWorkerOptions(selected, blank) {
@@ -501,20 +570,21 @@ function hkOpenCleaning(id) {
   var dis = HK.canWork ? "" : " disabled";
   var target = hkType(c.cleaning_type_id).target_minutes;
   var stamps = [];
-  if (c.started_at) stamps.push("Started " + hkTime(c.started_at) + (c.started_by_name ? " by " + escapeHtml(c.started_by_name) : ""));
-  if (c.finished_at) stamps.push("Done " + hkTime(c.finished_at) + (c.finished_by_name ? " by " + escapeHtml(c.finished_by_name) : "") +
+  if (c.started_at) stamps.push("Started " + hkWhen(c.started_at, c.clean_date) + (c.started_by_name ? " by " + escapeHtml(c.started_by_name) : ""));
+  if (c.finished_at) stamps.push("Done " + hkWhen(c.finished_at, c.clean_date) + (c.finished_by_name ? " by " + escapeHtml(c.finished_by_name) : "") +
     (hkMinutes(c) != null ? " · " + hkMinutes(c) + " min" + (target ? " (target " + target + ")" : "") : ""));
-  if (c.skipped_at) stamps.push("Skipped " + hkTime(c.skipped_at) + (c.skipped_by_name ? " by " + escapeHtml(c.skipped_by_name) : "") + " — " + escapeHtml(c.skip_reason || ""));
-  if (c.cancelled_at) stamps.push("Cancelled " + hkTime(c.cancelled_at) + (c.cancelled_by_name ? " by " + escapeHtml(c.cancelled_by_name) : "") + " — " + escapeHtml(c.cancel_reason || ""));
+  if (c.skipped_at) stamps.push("Skipped " + hkWhen(c.skipped_at, c.clean_date) + (c.skipped_by_name ? " by " + escapeHtml(c.skipped_by_name) : "") + " — " + escapeHtml(c.skip_reason || ""));
+  if (c.cancelled_at) stamps.push("Cancelled " + hkWhen(c.cancelled_at, c.clean_date) + (c.cancelled_by_name ? " by " + escapeHtml(c.cancelled_by_name) : "") + " — " + escapeHtml(c.cancel_reason || ""));
 
   var modal = document.createElement("div");
   modal.className = "tk-modal";
   modal.innerHTML = '<div class="tk-modal-box tk-modal-small hk-detail" role="dialog" aria-label="Cleaning">' +
     '<div class="tk-modal-head"><h3>' + escapeHtml(hkRoom(c.room_id).name) + ' · ' + escapeHtml(hkType(c.cleaning_type_id).name) + '</h3>' +
       '<button type="button" class="tk-pane-close" data-hkd="close" aria-label="Close">&times;</button></div>' +
-    '<p class="tk-muted">' + escapeHtml(hkDateLabel(c.clean_date)) + (c.schedule_id ? " · from its schedule" : " · one-off, added by " + escapeHtml(c.created_by_name || "")) + '</p>' +
+    '<p class="tk-muted">' + (c.schedule_id ? "Due " : "For ") + escapeHtml(hkDateLabel(c.clean_date)) +
+      (c.schedule_id ? " · from its schedule" : " · one-off, added by " + escapeHtml(c.created_by_name || "")) + '</p>' +
     (stamps.length ? '<ul class="hk-stamps">' + stamps.map(function(s) { return '<li>' + s + '</li>'; }).join("") + '</ul>' : "") +
-    '<label class="rm-field">Housekeeper<select class="config-input" data-hkd="who"' + dis + (st === "cancelled" ? " disabled" : "") + '>' + hkWorkerOptions(c.housekeeper_id) + '</select></label>' +
+    '<label class="rm-field">Assigned to<select class="config-input" data-hkd="who"' + dis + (st === "cancelled" ? " disabled" : "") + '>' + hkWorkerOptions(c.housekeeper_id) + '</select></label>' +
     '<label class="rm-field">Note<input class="config-input" data-hkd="notes" value="' + escapeHtml(c.notes) + '"' + dis + ' placeholder="optional" /></label>' +
     (HK.canWork ? '<div class="hk-actions">' + hkActionButtons(c, "hkd") + '</div>' +
       (st !== "cancelled" ? '<div class="hk-more"><button type="button" class="link-btn" data-hkd="problem">Report a problem in this room</button>' +
@@ -612,7 +682,8 @@ async function hkReportProblem(c) {
 
 function hkMineHtml() {
   var me = hkMyId();
-  var mine = HK.cleanings.filter(function(c) { return c.housekeeper_id === me && !c.cancelled_at; })
+  // Mine = assigned to me and nobody else has taken it on, or done / started by me.
+  var mine = HK.cleanings.filter(function(c) { return hkDoerId(c) === me && !c.cancelled_at; })
     .sort(function(a, b) {
       // Rooms still to do first (in room order), finished ones at the bottom.
       var fa = hkStatus(a) === "done" || hkStatus(a) === "skipped", fb = hkStatus(b) === "done" || hkStatus(b) === "skipped";
@@ -621,7 +692,9 @@ function hkMineHtml() {
     });
   var unassigned = HK.cleanings.filter(function(c) { return !c.housekeeper_id && !c.cancelled_at && hkStatus(c) === "todo"; }).length;
   var left = mine.filter(function(c) { return hkStatus(c) === "todo" || hkStatus(c) === "started"; }).length;
-  var html = hkDateBar() +
+  var html = (HK.canWork ? '<div class="hk-prn-bar">' + (HK.prn ? "" : '<button type="button" class="config-btn hk-prn-btn" data-hk="prn">+ Extra cleaning (PRN)</button>') + '</div>' +
+      (HK.prn ? hkPrnForm() : "") : "") +
+    hkDateBar() +
     '<div class="hk-summary">' + (mine.length ? '<b>' + left + '</b> of ' + mine.length + ' room' + (mine.length === 1 ? "" : "s") + ' left' : "") +
       (unassigned ? ' · <button type="button" class="link-btn" data-hk="view" data-value="board">' + unassigned + ' unassigned on the day board</button>' : "") + '</div>';
   if (!mine.length) return html + '<div class="tk-empty"><p><b>No rooms assigned to you on this day.</b></p><p>Check the <button type="button" class="link-btn" data-hk="view" data-value="board">Board</button> for the whole building.</p></div>';
@@ -629,13 +702,60 @@ function hkMineHtml() {
     var st = hkStatus(c);
     return '<div class="hk-mine-card hk-card-' + st + '">' +
       '<div class="hk-mine-top"><span class="hk-mine-room">' + escapeHtml(hkRoom(c.room_id).name) + '</span>' +
-        '<span class="hk-card-type">' + escapeHtml(hkType(c.cleaning_type_id).name) + '</span></div>' +
+        '<span class="hk-card-type">' + hkTypeLabel(c) + '</span></div>' +
       (c.notes ? '<div class="hk-mine-note">' + escapeHtml(c.notes) + '</div>' : "") +
       '<div>' + hkStatusLine(c) + '</div>' +
       (HK.canWork ? '<div class="hk-actions hk-actions-big">' + hkActionButtons(c, "hkm") +
         (st !== "cancelled" ? '<button type="button" class="tk-tool-btn" data-hkm="problem" data-id="' + c.id + '">Report a problem</button>' : "") + '</div>' : "") +
     '</div>';
   }).join("") + '</div>';
+}
+
+// ── An extra (PRN) cleaning, from My rooms ───────────────────────────────────
+// A housekeeper types a room or common area and taps Start: a one-off
+// cleaning for today, assigned to them and started at once. It then sits on
+// My rooms with Done / Skip / Report a problem like any other room.
+
+function hkPrnForm() {
+  return '<form class="rm-add hk-prn-form" data-hk="prn-form" autocomplete="off">' +
+    '<div class="rm-eq-form-title">Extra cleaning (PRN) — today</div>' +
+    '<div class="rm-add-fields">' +
+      '<label class="rm-field">Room or common area<input class="config-input" name="room" list="hkRoomOptions" placeholder="e.g. 204 or Lobby" required /></label>' + hkRoomDatalist() +
+      '<label class="rm-field">Cleaning<select class="config-input" name="type">' + hkTypeOptions(null) + '</select></label>' +
+      '<label class="rm-field rm-field-wide">Note<input class="config-input" name="notes" placeholder="optional, e.g. spill in the hallway" /></label>' +
+    '</div>' +
+    '<div class="rm-add-foot"><span class="tk-muted">Starts the clock now; tap Done on its card when you finish.</span>' +
+      '<span><button type="button" class="tk-tool-btn" data-hk="prn-cancel">Cancel</button> <button type="submit" class="config-btn">Start</button></span></div>' +
+  '</form>';
+}
+
+// A common area picks the "Common area" cleaning type (if there is one).
+function hkPrnRoomTyped(f) {
+  var room = hkRoomByName(f.room.value);
+  if (!room) return;
+  var common = HK.types.find(function(t) { return !t.archived && /common/i.test(t.name); });
+  var first = HK.types.find(function(t) { return !t.archived && !/common/i.test(t.name); });
+  var pick = room.kind === "common" ? common : first;
+  if (pick) f.type.value = pick.id;
+}
+
+async function hkStartPrn(f) {
+  var room = hkRoomByName(f.room.value);
+  if (!room) { alert("“" + f.room.value + "” isn't on the room list. Check the number, or ask the office to add it under Maintenance → Rooms."); return; }
+  var btn = f.querySelector("[type='submit']");
+  btn.disabled = true;
+  btn.textContent = "Starting…";
+  var today = hkToday();
+  var res = await sb.from("cleanings").insert({
+    property_code: HK.code, room_id: room.id, clean_date: today, cleaning_type_id: f.type.value,
+    housekeeper_id: hkMyId(), notes: f.notes.value.trim()
+  }).select("id").single();
+  if (res.error) { btn.disabled = false; btn.textContent = "Start"; hkFail("Couldn't add the cleaning", res.error); return; }
+  var start = await sb.from("cleanings").update({ started_at: new Date().toISOString() }).eq("id", res.data.id);
+  HK.prn = false;
+  HK.date = today;
+  if (start.error) hkFail("The cleaning was added but couldn't be started — tap Start on its card", start.error);
+  hkLoad();
 }
 
 // ── Schedules ────────────────────────────────────────────────────────────────
@@ -692,6 +812,7 @@ function hkEveryOptions(selected) {
 function hkScheduleForm() {
   return '<form class="rm-add" data-hk="sched-form" autocomplete="off">' +
     '<div class="hk-pick"><span class="tk-muted">Quick pick:</span>' + hkPickSelectsHtml("pick") +
+      '<label class="hk-pick-none"><input type="checkbox" data-hk="pick-none" /> Only rooms with no schedule (' + hkUnscheduledRooms().length + ')</label>' +
       '<button type="button" class="tk-tool-btn" data-hk="pick">Fill in those rooms</button></div>' +
     '<div class="rm-add-fields">' +
       '<label class="rm-field rm-field-wide">Rooms<input class="config-input" name="rooms" placeholder="e.g. 201-224, Lobby" required /></label>' +
@@ -742,6 +863,35 @@ function hkPickRooms(type, floor) {
     else if (!type && r.kind === "common") return false;
     return !floor || r.floor === floor;
   });
+}
+
+// Rooms and common areas with no repeating cleaning yet.
+function hkUnscheduledRooms() {
+  var has = {};
+  HK.schedules.forEach(function(s) { has[s.room_id] = true; });
+  return HK.rooms.filter(function(r) { return !has[r.id]; });
+}
+
+// Quick pick → the Rooms box. With "Only rooms with no schedule" ticked it
+// keeps just the rooms with none (and then "Any unit type" includes common areas).
+function hkFillPicked(root) {
+  var f = root.querySelector("[data-hk='sched-form']");
+  if (!f) return;
+  var type = root.querySelector("[data-hk='pick-type']").value, floor = root.querySelector("[data-hk='pick-floor']").value;
+  var none = root.querySelector("[data-hk='pick-none']");
+  var picked;
+  if (none && none.checked) {
+    picked = hkUnscheduledRooms().filter(function(r) {
+      if (type === "__common") { if (r.kind !== "common") return false; }
+      else if (type && r.unit_type_id !== type) return false;
+      return !floor || r.floor === floor;
+    });
+    if (!picked.length) alert("Every room like that already has a schedule.");
+  } else {
+    picked = hkPickRooms(type, floor);
+  }
+  f.rooms.value = picked.map(function(r) { return r.name; }).join(", ");
+  hkUpdateSchedPreview();
 }
 
 function hkSelectedIds() {
@@ -902,8 +1052,9 @@ async function hkStopSchedule(id) {
 // For the chosen period: each housekeeper's cleanings (done, skipped, missed,
 // minutes against the target), each cleaning type, skip reasons and a weekly
 // trend, plus an Excel download. Cancelled cleanings don't count. "Missed" =
-// a past day's cleaning nobody finished or skipped. A cleaning counts for the
-// housekeeper it was assigned to, whoever tapped the button.
+// a past day's cleaning nobody finished or skipped. A done cleaning counts for
+// whoever tapped Done, on the day they did it (hkDoerId, hkShownDate);
+// skipped and missed ones count for the housekeeper they were assigned to.
 
 var HK_REP_PERIODS = [[7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "12 months"]];
 
@@ -911,14 +1062,14 @@ function hkRepStats(rows) {
   var today = hkToday();
   var s = { total: 0, done: 0, skipped: 0, missed: 0, timed: 0, minutes: 0, onTarget: 0, days: {} };
   rows.forEach(function(c) {
-    if (c.cancelled_at || c.clean_date > today) return;
+    if (c.cancelled_at || hkShownDate(c) > today) return;
     var st = hkStatus(c);
     var past = c.clean_date < today;
     if (st === "todo" || st === "started") { if (past) { s.missed++; s.total++; } return; }   // today's unfinished ones aren't counted yet
     s.total++;
     if (st === "skipped") { s.skipped++; return; }
     s.done++;
-    s.days[c.clean_date] = 1;
+    s.days[hkShownDate(c)] = 1;
     var m = hkMinutes(c);
     if (m != null) {
       s.timed++;
@@ -966,7 +1117,7 @@ function hkReportsHtml() {
   '</div>';
 
   // By housekeeper, most done first, with a bar.
-  var byWho = hkRepGroups(rows, function(c) { return c.housekeeper_id || ""; });
+  var byWho = hkRepGroups(rows, function(c) { return hkDoerId(c) || ""; });
   var people = Object.keys(byWho).map(function(k) { return { key: k, name: hkWorkerName(k), s: hkRepStats(byWho[k]) }; })
     .filter(function(p) { return p.s.total; })
     .sort(function(a, b) { return b.s.done - a.s.done || a.name.localeCompare(b.name); });
@@ -1022,7 +1173,7 @@ function hkTrendHtml(rows, people, from, to) {
   var series = people.filter(function(p) { return p.key; }).map(function(p, i) {
     var counts = weeks.map(function(w) {
       var end = hkAddDays(w, 7);
-      return rows.filter(function(c) { return (c.housekeeper_id || "") === p.key && c.finished_at && !c.cancelled_at && c.clean_date >= w && c.clean_date < end; }).length;
+      return rows.filter(function(c) { return (hkDoerId(c) || "") === p.key && c.finished_at && !c.cancelled_at && hkShownDate(c) >= w && hkShownDate(c) < end; }).length;
     });
     return { name: p.name, color: css.getPropertyValue("--person-" + (i % 6 + 1)).trim(), counts: counts };
   });
@@ -1059,7 +1210,7 @@ function hkTrendHtml(rows, people, from, to) {
 function hkReportXlsx() {
   var rows = HK.repRows || [];
   var to = hkToday(), from = hkAddDays(to, -(HK.repDays - 1));
-  var byWho = hkRepGroups(rows, function(c) { return c.housekeeper_id || ""; });
+  var byWho = hkRepGroups(rows, function(c) { return hkDoerId(c) || ""; });
   var whoRows = Object.keys(byWho).map(function(k) { return { name: hkWorkerName(k), s: hkRepStats(byWho[k]) }; })
     .filter(function(p) { return p.s.total; }).sort(function(a, b) { return b.s.done - a.s.done; })
     .map(function(p) { return [p.name, p.s.done, p.s.daysWorked, p.s.perDay == null ? null : Math.round(p.s.perDay * 10) / 10,
@@ -1077,9 +1228,10 @@ function hkReportXlsx() {
     var st = hkStatus(c);
     var label = st === "done" ? "Done" : st === "skipped" ? "Skipped" : st === "cancelled" ? "Cancelled"
       : c.clean_date < today ? "Missed" : st === "started" ? "In progress" : "Not started";
-    return [c.clean_date, hkRoom(c.room_id).name, hkType(c.cleaning_type_id).name, hkWorkerName(c.housekeeper_id), label,
+    return [c.clean_date, c.finished_at ? hkLocalDay(c.finished_at) : null, hkRoom(c.room_id).name, hkType(c.cleaning_type_id).name,
+      hkWorkerName(c.housekeeper_id), c.finished_by_name || c.skipped_by_name || c.started_by_name || "", label,
       hkTime(c.started_at), hkTime(c.finished_at), hkMinutes(c), hkType(c.cleaning_type_id).target_minutes,
-      c.skip_reason || c.cancel_reason || "", c.finished_by_name || c.skipped_by_name || "", c.schedule_id ? "Schedule" : "One-off", c.notes];
+      c.skip_reason || c.cancel_reason || "", c.schedule_id ? "Schedule" : "One-off", c.notes];
   });
   var col = function(h, w, t) { return { header: h, width: w, type: t || "text" }; };
   var book = buildXlsxWorkbookSheets(JSZip, [
@@ -1088,8 +1240,9 @@ function hkReportXlsx() {
     { name: "By cleaning type", columns: [col("Cleaning", 20), col("Done", 8, "int"), col("Avg minutes", 11, "int"), col("Target minutes", 13, "int"),
       col("On target %", 11, "int"), col("Skipped", 9, "int"), col("Missed", 9, "int")], rows: typeRows },
     { name: "Skip reasons", columns: [col("Reason", 26), col("Times", 8, "int")], rows: Object.keys(reasons).map(function(r) { return [r, reasons[r]]; }) },
-    { name: "All cleanings", columns: [col("Date", 12, "date"), col("Room", 10), col("Cleaning", 18), col("Housekeeper", 24), col("Status", 12),
-      col("Started", 10), col("Finished", 10), col("Minutes", 9, "int"), col("Target", 8, "int"), col("Reason", 24), col("Tapped by", 22),
+    { name: "All cleanings", columns: [col("Due", 12, "date"), col("Done on", 12, "date"), col("Room", 10), col("Cleaning", 18),
+      col("Assigned to", 24), col("Done by", 24), col("Status", 12),
+      col("Started", 10), col("Finished", 10), col("Minutes", 9, "int"), col("Target", 8, "int"), col("Reason", 24),
       col("From", 10), col("Notes", 30)], rows: detail }
   ]);
   book.generateAsync({ type: "blob", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }).then(function(blob) {
@@ -1175,7 +1328,7 @@ function hkWire() {
     }
     var what = t.getAttribute("data-hk");
     if (what === "retry") hkLoad();
-    else if (what === "view") { HK.view = t.getAttribute("data-value"); HK.adding = false; HK.editId = null; HK.sel = {}; HK.bulk = false; hkLoad(); }
+    else if (what === "view") { HK.view = t.getAttribute("data-value"); HK.adding = false; HK.prn = false; HK.editId = null; HK.sel = {}; HK.bulk = false; hkLoad(); }
     else if (what === "day") { HK.date = hkAddDays(HK.date, +t.getAttribute("data-value")); hkLoad(); }
     else if (what === "today") { HK.date = hkToday(); hkLoad(); }
     else if (what === "mode") hkSetBoardMode(t.getAttribute("data-value"));
@@ -1190,12 +1343,9 @@ function hkWire() {
     else if (what === "sched-edit") { HK.editId = t.getAttribute("data-id"); hkRender(); }
     else if (what === "sched-edit-cancel") { HK.editId = null; hkRender(); }
     else if (what === "sched-stop") hkStopSchedule(t.getAttribute("data-id"));
-    else if (what === "pick") {
-      var f = root.querySelector("[data-hk='sched-form']");
-      var picked = hkPickRooms(root.querySelector("[data-hk='pick-type']").value, root.querySelector("[data-hk='pick-floor']").value);
-      f.rooms.value = picked.map(function(r) { return r.name; }).join(", ");
-      hkUpdateSchedPreview();
-    }
+    else if (what === "pick") hkFillPicked(root);
+    else if (what === "prn") { HK.prn = true; hkRender(); var prnBox = root.ownerDocument.querySelector(".hk [data-hk='prn-form'] [name='room']"); if (prnBox) prnBox.focus(); }
+    else if (what === "prn-cancel") { HK.prn = false; hkRender(); }
     else if (what === "sel-pick") {
       var rooms = {};
       hkPickRooms(root.querySelector("[data-hk='selpick-type']").value, root.querySelector("[data-hk='selpick-floor']").value)
@@ -1227,6 +1377,12 @@ function hkWire() {
       hkRender();
       return;
     }
+    // Ticking "Only rooms with no schedule" (or changing the type / floor while it's ticked) fills them in.
+    if (t.matches("[data-hk='pick-none'], [data-hk='pick-type'], [data-hk='pick-floor']")) {
+      if (root.querySelector("[data-hk='pick-none']:checked")) hkFillPicked(root);
+      return;
+    }
+    if (t.closest("[data-hk='prn-form']") && t.name === "room") { hkPrnRoomTyped(t.form); return; }
     if (t.closest("[data-hk='sched-form']")) hkUpdateSchedPreview();
   });
   root.addEventListener("input", function(e) {
@@ -1239,6 +1395,7 @@ function hkWire() {
     else if (f === "sched-form") hkAddSchedules(e.target);
     else if (f === "sched-edit-form") hkSaveSchedule(e.target);
     else if (f === "bulk-form") hkBulkSave(e.target);
+    else if (f === "prn-form") hkStartPrn(e.target);
   });
   // "Select all" shows a dash when only some are ticked.
   var all = root.querySelector("[data-hk='sel-all'][data-partial]");

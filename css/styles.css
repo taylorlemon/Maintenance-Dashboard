@@ -2363,6 +2363,10 @@
 
   .hk-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; font-size: 13px; }
   .hk-pick .config-input { width: auto; margin: 0; padding: 4px 8px; font-size: 13px; }
+  .hk-pick-none { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
+  .hk-prn-bar { display: flex; margin-bottom: 10px; }
+  .hk-prn-btn { width: auto; margin: 0; padding: 10px 18px; font-size: 15px; }
+  .hk-prn-form { margin-bottom: 12px; }
   .hk-sched-table { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
   .hk-sched-row { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(110px, 1.4fr) 120px 100px minmax(110px, 1.4fr) 110px; gap: 10px; align-items: center; padding: 9px 14px; border-bottom: 1px solid var(--surface2); font-size: 14px; }
   .hk-sched-row:last-child { border-bottom: none; }
