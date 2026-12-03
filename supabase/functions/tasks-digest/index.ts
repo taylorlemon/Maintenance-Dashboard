@@ -1,11 +1,13 @@
-// Daily 6am work order email for each building's Staff (techs and front desk).
+// Daily 6am work order email for each building's Admins and Editors.
 //
 // This runs on Supabase's servers, not in anyone's browser. The database calls
 // it every hour (see supabase/tasks/02-daily-email-schedule.sql). Each
 // building is checked once a day, on the first run at or after 6am in its own
 // time zone (later runs before noon only retry if the sending failed). For each one
 // it lists the open work orders, PM and room turns that are urgent, overdue or
-// due today, and sends that list to every Staff login on the building. Nothing
+// due today, and sends that list to the company's Admins and the Editors given
+// the building. NEVER to Staff logins: Staff includes housekeepers, who must
+// not get maintenance emails (changed 2026-12-03). Nothing
 // is assigned to anyone, so everyone on the building gets the same email.
 // Buildings with nothing urgent, overdue or due today get no email, and the
 // task_digest_sends table makes sure no building gets two on the same day.
@@ -20,7 +22,7 @@
 //
 // Request body (all optional):
 //   { "dryRun": true }          sends nothing, just reports who would get what
-//   { "onlyTo": "a@b.com" }     sends just to that one Staff login (for testing)
+//   { "onlyTo": "a@b.com" }     sends just to that one Admin or Editor (for testing)
 //   { "anyHour": true }         don't wait for 6am (for testing)
 //   { "only": "LP-LAK" }        just that one building (for testing)
 //   { "dryRun": true, "preview": true }  also returns each email's HTML
@@ -117,7 +119,7 @@ ${stat(openWorkOrders, "Open work orders", "#29261a")}${stat(counts.urgent, "Urg
 </tr></table>
 ${body}
 <p style="margin:24px 0 0"><a href="${DASHBOARD_URL}" style="background:#94492f;color:#ffffff;text-decoration:none;font-weight:700;padding:10px 18px;border-radius:6px;display:inline-block">Open StoneAnchor</a></p>
-<p style="margin:18px 0 0;color:#8a8574;font-size:12px">Sent every morning to the maintenance team for ${escapeHtml(name)} when something is urgent, overdue or due today. Check items off in StoneAnchor and they drop off tomorrow's email.</p>
+<p style="margin:18px 0 0;color:#8a8574;font-size:12px">Sent every morning to the managers of ${escapeHtml(name)} when something is urgent, overdue or due today. Check items off in StoneAnchor and they drop off tomorrow's email.</p>
 </div>`;
 }
 
@@ -161,16 +163,22 @@ Deno.serve(async (req) => {
         if (!isTest) await sb.from("task_digest_sends").delete().eq("property_code", p.code).eq("day", today);
       };
 
-      // Who gets it: Staff logins assigned to this building, in its company.
+      // Who gets it: the company's Admins, and the Editors given this building.
+      // NEVER Staff (techs, front desk, housekeepers) and never Viewers — Staff
+      // includes housekeepers, who must not get maintenance emails (2026-12-03).
+      const { data: admins, error: adErr } = await sb.from("profiles")
+        .select("email").eq("company_id", p.company_id).eq("role", "admin");
+      if (adErr) { results.push(`${p.code}: failed to read the Admins: ${adErr.message}`); await release(); continue; }
       const { data: assigned, error: aErr } = await sb.from("profile_properties")
         .select("profiles!inner(email, role, company_id)").eq("property_code", p.code);
-      if (aErr) { results.push(`${p.code}: failed to read the Staff list: ${aErr.message}`); await release(); continue; }
+      if (aErr) { results.push(`${p.code}: failed to read the Editors: ${aErr.message}`); await release(); continue; }
       // deno-lint-ignore no-explicit-any
-      let to = (assigned ?? []).map((a: any) => a.profiles)
-        .filter((pr: { email: string; role: string; company_id: string }) => pr && pr.role === "staff" && pr.email && pr.company_id === p.company_id)
+      const editors = (assigned ?? []).map((a: any) => a.profiles)
+        .filter((pr: { email: string; role: string; company_id: string }) => pr && pr.role === "editor" && pr.email && pr.company_id === p.company_id)
         .map((pr: { email: string }) => pr.email);
+      let to = [...new Set([...(admins ?? []).map((a: { email: string }) => a.email).filter(Boolean), ...editors])];
       if (body.onlyTo) to = to.filter((e: string) => e.toLowerCase() === body.onlyTo!.toLowerCase());
-      if (!to.length) { results.push(`${p.code}: no Staff logins${body.onlyTo ? " matching onlyTo" : ""}, no email`); continue; }
+      if (!to.length) { results.push(`${p.code}: no Admins or Editors${body.onlyTo ? " matching onlyTo" : ""}, no email`); continue; }
 
       const { data: lists, error: lErr } = await sb.from("task_lists").select("id, name, kind, sort_order")
         .eq("property_code", p.code).eq("archived", false).in("kind", STAFF_KINDS);
