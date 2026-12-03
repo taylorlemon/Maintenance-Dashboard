@@ -35,6 +35,7 @@ var HK = {
   sel: {},             // Schedules: ticked schedule ids (for Change… / Stop… on many at once)
   bulk: false,         // the "Change N schedules" form is open
   repDays: 30,         // Reports: how many days back (including today)
+  calWeeks: 4,         // Week board: how many weeks "Print / PDF calendar" covers
   boardMode: null,     // "day" or "week" (remembered per browser; see hkBoardMode)
   repRows: null,       // Reports: the cleanings in that period
   canWork: false, canTypes: false,
@@ -389,6 +390,9 @@ function hkDateBar() {
     '<button type="button" class="tk-tool-btn" data-hk="day" data-value="' + step + '" aria-label="' + (week ? "Next week" : "Next day") + '">›</button>' +
     (!isNow ? '<button type="button" class="link-btn" data-hk="today">' + (week ? "This week" : "Today") + '</button>' : '<span class="tk-muted">' + (week ? "This week" : "Today") + '</span>') +
     '<span class="hk-day-name">' + escapeHtml(week ? "Week of " + hkShortDate(days[0]) + " – " + hkShortDate(days[6]) + ", " + days[6].slice(0, 4) : hkDateLabel(HK.date)) + '</span>' +
+    (week ? '<span class="hk-cal"><select class="config-input" data-hk="cal-weeks" aria-label="Weeks to print">' + HK_CAL_WEEKS.map(function(n) {
+        return '<option value="' + n + '"' + (n === HK.calWeeks ? " selected" : "") + '>' + n + ' week' + (n === 1 ? "" : "s") + '</option>';
+      }).join("") + '</select><button type="button" class="tk-tool-btn" data-hk="cal-print">Print / PDF calendar</button></span>' : "") +
   '</div>';
 }
 
@@ -457,6 +461,100 @@ function hkWeekHtml() {
     '</tbody></table></div>' +
     '<p class="tk-muted rm-section-note">Click a room to open it, or a day to see that day\'s full board. Counts are finished (done or skipped) out of the day\'s cleanings.</p>';
   return html;
+}
+
+// ── Printable calendar (Week board → "Print / PDF calendar") ─────────────────
+// Opens a print-ready page of 1–13 weeks from the week on screen: one week per
+// landscape sheet, laid out like the Week board (housekeepers down the side,
+// Monday–Sunday across). The browser's Print box saves it as a PDF. Past days
+// show how each cleaning went; cancelled ones are left out.
+
+var HK_CAL_WEEKS = [1, 4, 8, 13];
+
+async function hkPrintCalendar() {
+  // Open the window straight away (inside the click), or browsers block it.
+  var win = window.open("", "_blank");
+  if (!win) { alert("Your browser blocked the calendar window. Allow pop-ups for this site and try again."); return; }
+  win.document.write('<p style="font-family:Arial,sans-serif;padding:24px">Preparing the housekeeping calendar…</p>');
+  var first = hkWeekDays()[0];
+  var days = [];
+  for (var i = 0; i < HK.calWeeks * 7; i++) days.push(hkAddDays(first, i));
+  // Make sure every day's scheduled cleanings exist (as opening each day would).
+  for (var j = 0; j < days.length; j += 14) {
+    var made = await Promise.all(days.slice(j, j + 14).map(function(d) { return sb.rpc("ensure_cleanings", { p_code: HK.code, p_date: d }); }));
+    var bad = made.find(function(m) { return m.error; });
+    if (bad) { win.close(); hkFail("Couldn't make the calendar", bad.error); return; }
+  }
+  var res = await hkFetchCleanings(days[0], days[days.length - 1]);
+  if (res.error) { win.close(); hkFail("Couldn't make the calendar", res.error); return; }
+  var rows = res.data.filter(function(c) { return !c.cancelled_at; });
+  win.document.open();
+  win.document.write(hkCalendarPage(days, rows));
+  win.document.close();
+  setTimeout(function() { win.focus(); win.print(); }, 300);
+}
+
+function hkCalendarPage(days, rows) {
+  var today = hkToday();
+  // The most-used cleaning type is left unlabelled; others get a small label.
+  var typeCount = {};
+  rows.forEach(function(c) { typeCount[c.cleaning_type_id] = (typeCount[c.cleaning_type_id] || 0) + 1; });
+  var mainType = Object.keys(typeCount).sort(function(a, b) { return typeCount[b] - typeCount[a]; })[0];
+  var mark = function(c) {
+    var st = hkStatus(c);
+    if (st === "done") return '<b class="ok">✓</b>';
+    if (st === "skipped") return '<b class="sk">–</b>';
+    if (hkShownDate(c) < today) return '<b class="ms">✗</b>';
+    return "";
+  };
+  var weeks = [];
+  for (var w = 0; w < days.length; w += 7) weeks.push(days.slice(w, w + 7));
+  var pages = weeks.map(function(wk) {
+    var list = rows.filter(function(c) { var d = hkShownDate(c); return d >= wk[0] && d <= wk[6]; });
+    var people = {};
+    list.forEach(function(c) { people[hkDoerId(c) || ""] = 1; });
+    var keys = Object.keys(people).sort(function(a, b) {
+      if (!a) return 1; if (!b) return -1;
+      return hkWorkerName(a).localeCompare(hkWorkerName(b));
+    });
+    var head = '<tr><th class="who">Housekeeper</th>' + wk.map(function(d) {
+      var n = list.filter(function(c) { return hkShownDate(c) === d; }).length;
+      return '<th>' + new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" }) + ' ' + hkShortDate(d) +
+        '<div class="sub">' + n + ' room' + (n === 1 ? "" : "s") + '</div></th>';
+    }).join("") + '<th class="tot">Week</th></tr>';
+    var body = keys.map(function(k) {
+      var mine = list.filter(function(c) { return (hkDoerId(c) || "") === k; });
+      return '<tr><th class="who">' + escapeHtml(hkWorkerName(k)) + '</th>' + wk.map(function(d) {
+        var cell = mine.filter(function(c) { return hkShownDate(c) === d; })
+          .sort(function(a, b) { return rmCompareNames(hkRoom(a.room_id).name, hkRoom(b.room_id).name); });
+        return '<td>' + cell.map(function(c) {
+          return '<span class="rm">' + mark(c) + escapeHtml(hkRoom(c.room_id).name) +
+            (c.cleaning_type_id !== mainType ? ' <i>' + escapeHtml(hkType(c.cleaning_type_id).name) + '</i>' : "") + '</span>';
+        }).join("") + '</td>';
+      }).join("") + '<td class="tot"><b>' + mine.length + '</b></td></tr>';
+    }).join("");
+    return '<section><h1>' + escapeHtml(communityLabel(HK.code)) + ' · Housekeeping</h1>' +
+      '<h2>Week of ' + escapeHtml(hkShortDate(wk[0]) + " – " + hkShortDate(wk[6]) + ", " + wk[6].slice(0, 4)) + '</h2>' +
+      (list.length ? '<table><thead>' + head + '</thead><tbody>' + body + '</tbody></table>' : '<p class="none">No cleanings this week.</p>') +
+      '<p class="foot">' + (mainType ? 'Rooms without a label are ' + escapeHtml(hkType(mainType).name) + '. ' : "") +
+        'Past days: ✓ done · – skipped · ✗ missed. Printed ' + escapeHtml(hkDateLabel(today)) + ' from StoneAnchor.</p></section>';
+  }).join("");
+  return '<!DOCTYPE html><html><head><meta charset="utf-8"><title>' + escapeHtml(communityLabel(HK.code)) + ' housekeeping calendar</title><style>' +
+    '@page { size: landscape; margin: 10mm; }' +
+    'body { font-family: Arial, sans-serif; color: #29261a; margin: 0; }' +
+    'section { page-break-after: always; break-after: page; padding: 4px 0; }' +
+    'section:last-child { page-break-after: auto; break-after: auto; }' +
+    'h1 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: #94492f; margin: 0; }' +
+    'h2 { font-size: 20px; margin: 2px 0 10px; }' +
+    'table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }' +
+    'th, td { border: 1px solid #bdb3a2; padding: 5px; vertical-align: top; text-align: left; }' +
+    'thead th { background: #f5efe6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }' +
+    'th.who { width: 13%; } .tot { width: 6%; text-align: center; }' +
+    '.sub { font-weight: normal; color: #6b6656; font-size: 11px; }' +
+    '.rm { display: inline-block; margin: 0 6px 3px 0; padding: 1px 5px; border: 1px solid #d9cfbf; border-radius: 3px; white-space: nowrap; }' +
+    '.rm i { color: #6b6656; font-size: 10px; } .ok { color: #3f7a3a; } .sk { color: #8a8574; } .ms { color: #cf3426; }' +
+    '.rm b { margin-right: 3px; } .foot { color: #6b6656; font-size: 11px; margin-top: 8px; } .none { color: #6b6656; }' +
+    '</style></head><body>' + pages + '</body></html>';
 }
 
 // ── The day board ────────────────────────────────────────────────────────────
@@ -1344,6 +1442,7 @@ function hkWire() {
     else if (what === "sched-edit-cancel") { HK.editId = null; hkRender(); }
     else if (what === "sched-stop") hkStopSchedule(t.getAttribute("data-id"));
     else if (what === "pick") hkFillPicked(root);
+    else if (what === "cal-print") hkPrintCalendar();
     else if (what === "prn") { HK.prn = true; hkRender(); var prnBox = root.ownerDocument.querySelector(".hk [data-hk='prn-form'] [name='room']"); if (prnBox) prnBox.focus(); }
     else if (what === "prn-cancel") { HK.prn = false; hkRender(); }
     else if (what === "sel-pick") {
@@ -1365,6 +1464,7 @@ function hkWire() {
     var t = e.target;
     if (t.matches("[data-hk='building']")) { rememberCommunity(t.value); HK.code = t.value; HK.date = hkToday(); HK.adding = false; hkLoad(); return; }
     if (t.matches("[data-hk='date']") && t.value) { HK.date = t.value; hkLoad(); return; }
+    if (t.matches("[data-hk='cal-weeks']")) { HK.calWeeks = +t.value; return; }
     if (t.matches("[data-hk='sel']")) {
       if (t.checked) HK.sel[t.getAttribute("data-id")] = true; else delete HK.sel[t.getAttribute("data-id")];
       if (!hkSelectedIds().length) HK.bulk = false;

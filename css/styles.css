@@ -2325,6 +2325,9 @@
   .hk-datebar .tk-tool-btn { font-size: 18px; line-height: 1; padding: 4px 12px; }
   .hk-date { width: auto; margin: 0; }
   .hk-day-name { font-family: 'Barlow Condensed', sans-serif; font-size: 20px; font-weight: 700; color: var(--text); margin-left: 6px; }
+  .hk-cal { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+  .hk-cal .config-input { width: auto; margin: 0; padding: 4px 8px; font-size: 13px; }
+  .hk-datebar .hk-cal .tk-tool-btn { font-size: 13px; padding: 5px 12px; }
   .hk-summary { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; color: var(--text-dim); margin-bottom: 14px; }
   .hk-add-btn { width: auto; margin: 0 0 0 auto; }
   .hk-st { font-size: 12px; color: var(--text-muted); }
