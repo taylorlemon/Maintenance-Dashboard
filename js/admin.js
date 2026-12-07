@@ -514,41 +514,103 @@ async function loadAdminUsers() {
   ppRes.data.forEach(function(row) {
     (byProfile[row.profile_id] = byProfile[row.profile_id] || []).push(row.property_code);
   });
-  renderAdminUsers(res.data, byProfile);
+  adminUsersData = { profiles: res.data, byProfile: byProfile };
+  renderAdminUsers();
 }
 
-function renderAdminUsers(profiles, byProfile) {
+// The list shows one building at a time (chosen in the Building menu), grouped
+// by permission — Admins, Editors, Staff, Viewers — then by name. Admins see
+// every building, so they're listed under each one.
+var adminUsersData = null;
+var adminUserBuilding = null;   // a building code, "all" or "none"
+var ADMIN_ROLE_ORDER = ["admin", "editor", "staff", "viewer"];
+var ADMIN_ROLE_GROUP = { admin: "Admins", editor: "Editors", staff: "Staff", viewer: "Viewers" };
+
+function adminUserSortName(p) { return (p.full_name || p.email || "").toLowerCase(); }
+
+function adminUserBuildingMenu(profiles, byProfile) {
+  var sel = document.getElementById("adminUserBuilding");
+  var codes = PROPERTIES.map(function(prop) { return prop.code; });
+  if (adminUserBuilding === null || (adminUserBuilding !== "all" && adminUserBuilding !== "none" && codes.indexOf(adminUserBuilding) === -1)) {
+    adminUserBuilding = codes.length ? codes[0] : "all";
+  }
+  var noBuilding = profiles.filter(function(p) { return p.role !== "admin" && !(byProfile[p.id] || []).length; }).length;
+  var opts = PROPERTIES.map(function(prop) {
+    var n = profiles.filter(function(p) { return p.role === "admin" || (byProfile[p.id] || []).indexOf(prop.code) !== -1; }).length;
+    return '<option value="' + escapeHtml(prop.code) + '">' + escapeHtml(prop.name) + ' (' + n + ')</option>';
+  });
+  if (noBuilding) opts.push('<option value="none">Not in any building (' + noBuilding + ')</option>');
+  opts.push('<option value="all">All logins (' + profiles.length + ')</option>');
+  sel.innerHTML = opts.join("");
+  sel.value = adminUserBuilding;
+  if (sel.value !== adminUserBuilding) { adminUserBuilding = sel.value; }
+}
+
+function renderAdminUsers() {
   var body = document.getElementById("adminTableBody");
+  if (!adminUsersData) return;
+  var profiles = adminUsersData.profiles, byProfile = adminUsersData.byProfile;
+  var sel = document.getElementById("adminUserBuilding");
+  if (sel.options.length && sel.value) adminUserBuilding = sel.value;
+  adminUserBuildingMenu(profiles, byProfile);
   if (!profiles.length) { body.innerHTML = '<tr><td colspan="6">No logins yet.</td></tr>'; return; }
-  body.innerHTML = profiles.map(function(p) {
-    var myCodes = byProfile[p.id] || [];
-    // Nobody but the Executive can change their own access or the Executive's —
-    // the database refuses it, so those rows are shown locked.
-    var isMe = p.id === capexSession.user.id;
-    var locked = !isExecutive() && (isMe || p.is_executive);
-    var dis = locked ? ' disabled' : '';
-    var facilityChecks = PROPERTIES.map(function(prop) {
-      var checked = myCodes.indexOf(prop.code) !== -1 ? ' checked' : '';
-      return '<label style="display:flex;align-items:center;gap:6px;font-weight:normal;">' +
-        '<input type="checkbox" class="admin-facility-check" value="' + escapeHtml(prop.code) + '"' + checked + dis + ' /> ' + escapeHtml(prop.name) + '</label>';
-    }).join("");
-    // Every Admin can give out the Staff role.
-    var roles = staffRoleAvailable() || p.role === 'staff' ? ['admin', 'editor', 'viewer', 'staff'] : ['admin', 'editor', 'viewer'];
-    var roleOptions = roles.map(function(r) {
-      var label = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer', staff: 'Staff' }[r];
-      return '<option value="' + r + '"' + (p.role === r ? ' selected' : '') + '>' + label + '</option>';
-    }).join("");
-    var note = isMe ? ' <span style="color:var(--text-muted)">(you)</span>' : (p.is_executive ? ' <span style="color:var(--text-muted)">(Executive)</span>' : '');
-    return '<tr data-id="' + escapeHtml(p.id) + '" data-email="' + escapeHtml(p.email) + '">' +
-      '<td><input class="config-input admin-name-input" value="' + escapeHtml(p.full_name || "") + '" placeholder="Add their name" maxlength="80"' + dis + ' />' +
-        (p.full_name ? "" : '<div class="admin-name-missing">No name yet</div>') + '</td>' +
-      '<td>' + escapeHtml(p.email) + note + '</td>' +
-      '<td><div style="display:flex;flex-direction:column;gap:4px;">' + (facilityChecks || '<span style="color:var(--text-muted)">No facilities yet</span>') + '</div></td>' +
-      '<td><select class="admin-role-select"' + dis + '>' + roleOptions + '</select></td>' +
-      '<td>' + (locked ? '' : '<button type="button" class="admin-save-btn">Save</button>') + '</td>' +
-      '<td>' + (locked || isMe ? '' : '<button type="button" class="admin-save-btn user-remove-btn" style="color:var(--danger);border-color:var(--danger);">Remove</button>') + '</td>' +
-      '</tr>';
+  var shown = profiles.filter(function(p) {
+    var codes = byProfile[p.id] || [];
+    if (adminUserBuilding === "all") return true;
+    if (adminUserBuilding === "none") return p.role !== "admin" && !codes.length;
+    return p.role === "admin" || codes.indexOf(adminUserBuilding) !== -1;
+  }).sort(function(a, b) {
+    var ra = ADMIN_ROLE_ORDER.indexOf(a.role), rb = ADMIN_ROLE_ORDER.indexOf(b.role);
+    if (ra === -1) ra = 99; if (rb === -1) rb = 99;
+    if (ra !== rb) return ra - rb;
+    return adminUserSortName(a).localeCompare(adminUserSortName(b));
+  });
+  if (!shown.length) { body.innerHTML = '<tr><td colspan="6">No logins here.</td></tr>'; return; }
+  var html = [], lastRole = null;
+  shown.forEach(function(p) {
+    if (p.role !== lastRole) {
+      lastRole = p.role;
+      var n = shown.filter(function(q) { return q.role === p.role; }).length;
+      html.push('<tr class="admin-group-row"><td colspan="6">' + escapeHtml(ADMIN_ROLE_GROUP[p.role] || p.role || "No role") +
+        ' <span class="admin-group-count">(' + n + ')</span></td></tr>');
+    }
+    html.push(adminUserRowHtml(p, byProfile));
+  });
+  body.innerHTML = html.join("");
+  wireAdminUserRows(body);
+}
+
+function adminUserRowHtml(p, byProfile) {
+  var myCodes = byProfile[p.id] || [];
+  // Nobody but the Executive can change their own access or the Executive's —
+  // the database refuses it, so those rows are shown locked.
+  var isMe = p.id === capexSession.user.id;
+  var locked = !isExecutive() && (isMe || p.is_executive);
+  var dis = locked ? ' disabled' : '';
+  var facilityChecks = PROPERTIES.map(function(prop) {
+    var checked = myCodes.indexOf(prop.code) !== -1 ? ' checked' : '';
+    return '<label style="display:flex;align-items:center;gap:6px;font-weight:normal;">' +
+      '<input type="checkbox" class="admin-facility-check" value="' + escapeHtml(prop.code) + '"' + checked + dis + ' /> ' + escapeHtml(prop.name) + '</label>';
   }).join("");
+  // Every Admin can give out the Staff role.
+  var roles = staffRoleAvailable() || p.role === 'staff' ? ['admin', 'editor', 'viewer', 'staff'] : ['admin', 'editor', 'viewer'];
+  var roleOptions = roles.map(function(r) {
+    var label = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer', staff: 'Staff' }[r];
+    return '<option value="' + r + '"' + (p.role === r ? ' selected' : '') + '>' + label + '</option>';
+  }).join("");
+  var note = isMe ? ' <span style="color:var(--text-muted)">(you)</span>' : (p.is_executive ? ' <span style="color:var(--text-muted)">(Executive)</span>' : '');
+  return '<tr data-id="' + escapeHtml(p.id) + '" data-email="' + escapeHtml(p.email) + '">' +
+    '<td><input class="config-input admin-name-input" value="' + escapeHtml(p.full_name || "") + '" placeholder="Add their name" maxlength="80"' + dis + ' />' +
+      (p.full_name ? "" : '<div class="admin-name-missing">No name yet</div>') + '</td>' +
+    '<td>' + escapeHtml(p.email) + note + '</td>' +
+    '<td><div style="display:flex;flex-direction:column;gap:4px;">' + (facilityChecks || '<span style="color:var(--text-muted)">No facilities yet</span>') + '</div></td>' +
+    '<td><select class="admin-role-select"' + dis + '>' + roleOptions + '</select></td>' +
+    '<td>' + (locked ? '' : '<button type="button" class="admin-save-btn">Save</button>') + '</td>' +
+    '<td>' + (locked || isMe ? '' : '<button type="button" class="admin-save-btn user-remove-btn" style="color:var(--danger);border-color:var(--danger);">Remove</button>') + '</td>' +
+    '</tr>';
+}
+
+function wireAdminUserRows(body) {
   body.querySelectorAll(".admin-save-btn:not(.user-remove-btn)").forEach(function(btn) {
     btn.addEventListener("click", function() { saveAdminUser(btn); });
   });
@@ -574,6 +636,14 @@ async function saveAdminUser(btn) {
   if (codes.length) {
     var insRes = await sb.from("profile_properties").insert(codes.map(function(code) { return { profile_id: id, property_code: code }; }));
     if (insRes.error) { alert("Failed to save: " + insRes.error.message); btn.textContent = "Save"; btn.disabled = false; return; }
+  }
+
+  // Keep the remembered list in step, so switching buildings shows the change
+  // (the row stays put until then, so it doesn't jump away mid-edit).
+  if (adminUsersData) {
+    adminUsersData.profiles.forEach(function(p) { if (p.id === id) { p.role = role; p.full_name = fullName || null; } });
+    adminUsersData.byProfile[id] = codes;
+    adminUserBuildingMenu(adminUsersData.profiles, adminUsersData.byProfile);
   }
 
   btn.disabled = false;

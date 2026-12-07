@@ -1890,6 +1890,14 @@
   .asana-group.open .asana-toggle::before { content: "▾ "; }
   #addFacilityForm:not(:has(.asana-group.open)) ~ .asana-help { display: none; }
   .admin-name-missing { font-size: 11px; color: var(--accent); margin-top: 3px; }
+  .admin-user-filter { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .admin-user-filter .config-input { width: auto; min-width: 220px; }
+  .admin-table tr.admin-group-row td {
+    background: var(--surface2);
+    font-weight: 700; font-size: 12px; padding: 8px 12px;
+  }
+  .admin-table tr.admin-group-row .admin-group-count { color: var(--text-muted); font-weight: normal; }
+  @media (max-width: 700px) { .mobile-cards tr.admin-group-row { background: transparent; border: none; padding: 6px 0 0; margin-bottom: 4px; } .mobile-cards tr.admin-group-row td { background: transparent; padding: 0; } }
   /* Import from Asana (Admin → Facilities) */
   .ai-box p { font-size: 14px; margin: 12px 0 6px; }
   .ai-table { width: 100%; font-size: 13px; }
