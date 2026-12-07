@@ -119,6 +119,26 @@ public page and `my.stoneanchor.app` for the dashboard.
 
 ### Smaller known issues (fix along the way)
 
+- **Staff logins need a job (Maintenance / Front desk / Housekeeping)** —
+  high priority. Since 2026-12-03 the 6 AM work-order email skips every Staff
+  login, so maintenance directors on Staff logins no longer get it, and
+  housekeepers can still browse work orders in the app. Details: findings
+  20–21 in `docs/SECURITY-AUDIT.md`.
+- **Unpause the TEST copy** (StoneAnchor Test) in the Supabase dashboard, so
+  database changes can be tried there before live (finding 22).
+- **Executive login on Lionel Partners:** Taylor's Executive login
+  is also an Admin of Lionel Partners, so Taylor gets two
+  copies of each Admin email (one per login). Harmless; tidy up if it's annoying.
+- **Housekeeping changes of 2026-12-03 not yet checked in a browser:** real-day
+  and real-person cleanings, the PRN button, the Quick pick tick box, the
+  Print / PDF calendar and daily schedules all went live tested only in code
+  and with database checks. Run the test steps from that session.
+- **Printing future weeks** of the housekeeping calendar fills in those weeks'
+  scheduled cleanings ahead of time (as clicking forward on the board already
+  does). Not harmful, just worth knowing.
+- **Phone Back button** should go to the previous screen, not leave the site
+  (parked since 2026-11-16).
+
 - **Counting limits:** the "Avg Days to Complete (30d)" number on each card,
   and the Room Turns lists, only ever look at the first 100 items Asana sends
   back. A busier building would quietly get wrong numbers. (The work order

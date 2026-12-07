@@ -1,5 +1,33 @@
 # Security Audit — Row Level Security (RLS) and related access rules
 
+## Third check — 2026-12-03 (a housekeeper got the maintenance email)
+
+**What happened:** a housekeeper at VCH (on a Staff login) received
+the 6 AM work-order email ("Valencia at Cottonwood Heights — work orders: 18
+overdue") and forwarded it to Taylor. The email (`tasks-digest`) was written
+to go to **every Staff login** on a building. It was built when Staff meant
+"maintenance techs and front desk", and nothing changed when housekeepers
+(and front desk / marketing) were added as Staff on 2026-12-01.
+
+**Was it a breach of the walls? No.** Every one of the 16 Staff logins was
+checked on live as that person (in a session that was rolled back): **0 rows**
+from other buildings or companies, and **0** budgets, expenses, projects,
+vendors, contracts, stats or other people's details. The email listed only
+her own building's items, which a Staff login can already open in the app.
+The other automatic emails (compliance, contract expirations, monthly stats)
+go to Admins only. That was correct and is unchanged.
+
+| # | Finding | Status |
+|---|---|---|
+| 19 | **The 6 AM work-order email went to every Staff login**, housekeepers included. | ✅ Fixed 2026-12-03 (`d968088`, deployed): it now goes to the company's Admins and the Editors given that building, **never Staff or Viewers**. A practice run listed only Admin addresses. |
+| 20 | **Side effect of #19: maintenance directors on Staff logins no longer get the email.** This affects the maintenance staff at VDR, VCH and CP. The Staff licence can't tell a tech from a housekeeper, so the fix had to drop them all. | ⚠️ **Open, high priority.** Recommended fix: give each Staff login a **job** (Maintenance / Front desk / Housekeeping) in Admin → Users. Only Maintenance gets the email. |
+| 21 | **Housekeepers can browse Work Orders, PM and Room Turns in the app.** The database rule (`can_read_list` + `staff_list_kinds()` in `supabase/tasks/01-tasks.sql`) lets every Staff login read those three lists for their buildings, i.e. the same information the email showed. | ⚠️ Open, Taylor to decide. The same job setting as #20 would let the database show housekeepers only Housekeeping (they could still log a problem as a work order). |
+| 22 | **The TEST copy (StoneAnchor Test) is paused** by Supabase for inactivity, so database changes can't be tried there first. The 2026-12-03 schedule-days change was instead tested on live inside a rolled-back session. | Open, low. Taylor: unpause it in the Supabase dashboard before the next database change. |
+
+**Rule for future emails and notifications:** never send maintenance or
+office information to Staff logins unless Taylor says so explicitly. Staff
+includes housekeepers.
+
 ## Second audit — 2026-11-27 (security and "can it go down?")
 
 Re-checked everything added since July (companies, Tasks, Rooms, Housekeeping,
