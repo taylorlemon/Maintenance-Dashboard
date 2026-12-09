@@ -1143,10 +1143,14 @@ async function loadCard(prop) {
       return { label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }), overdue: d < now };
     }
 
+    // Long columns show only the first few, then "+ N more", so one busy
+    // building doesn't stretch the whole card.
+    var RT_SHOW = 6;
     function buildRtCol(title, cssClass, tasks, showDue, showNotes) {
+      var extra = tasks.length > RT_SHOW + 1 ? tasks.length - RT_SHOW : 0;
       var rows = tasks.length === 0
         ? '<div class="rt-empty">None</div>'
-        : tasks.map(function(t) {
+        : (extra ? tasks.slice(0, RT_SHOW) : tasks).map(function(t) {
             var due  = showDue   && t.due_on ? fmtDue(t.due_on) : null;
             var note = showNotes && t.notes  ? t.notes.split('\n')[0].slice(0, 80) : null;
             return '<div class="rt-room">' +
@@ -1154,8 +1158,10 @@ async function loadCard(prop) {
               (due  ? '<div class="rt-room-due' + (due.overdue ? ' overdue' : '') + '">Due ' + due.label + (due.overdue ? ' — OVERDUE' : '') + '</div>' : '') +
               (note ? '<div class="rt-room-note">' + escapeHtml(note) + '</div>' : '') +
             '</div>';
-          }).join('');
-      return '<div class="rt-col"><div class="rt-col-title ' + cssClass + '">' + title + '</div>' + rows + '</div>';
+          }).join('') +
+          (extra ? '<div class="rt-more">+ ' + extra + ' more</div>' : '');
+      var count = tasks.length ? ' <span class="rt-col-count">(' + tasks.length + ')</span>' : '';
+      return '<div class="rt-col"><div class="rt-col-title ' + cssClass + '">' + title + count + '</div>' + rows + '</div>';
     }
 
     document.getElementById("rt-" + prop.code).innerHTML =

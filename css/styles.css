@@ -469,6 +469,9 @@
     margin-top: 2px;
   }
 
+  .rt-more { font-size: 11px; color: var(--text-muted); padding-top: 6px; }
+  .rt-col-count { color: var(--text-muted); font-weight: 400; }
+
   .rt-empty {
     font-family: 'Share Tech Mono', monospace;
     font-size: 9px;
