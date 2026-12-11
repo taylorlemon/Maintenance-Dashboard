@@ -1123,12 +1123,12 @@ async function loadCard(prop) {
 
     var pmCountEl = document.getElementById("pm-count-" + prop.code);
     pmCountEl.textContent = pmOverdue.length;
-    pmCountEl.className = "pm-count " + (pmOverdue.length === 0 ? "success" : pmOverdue.length <= 3 ? "warn" : "danger");
+    pmCountEl.className = "pm-count " + (pmOverdue.length <= 4 ? "success" : pmOverdue.length <= 8 ? "warn" : "danger");
 
     // The red dot on the Maintenance tab: the same red lines as the numbers above.
     var reds = [];
     if (overdueTasks.length > 15) reds.push(overdueTasks.length + " overdue work orders");
-    if (pmOverdue.length > 3) reds.push(pmOverdue.length + " overdue PM tasks");
+    if (pmOverdue.length > 8) reds.push(pmOverdue.length + " overdue PM tasks");
     if (typeof avgDays === "number" && avgDays > 14) reds.push(avgDays + " avg days to complete");
     setTabAlert("maintenance", prop.code, reds);
 
