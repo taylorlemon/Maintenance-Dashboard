@@ -120,6 +120,48 @@ function navCurrentSub() {
   return null;
 }
 
+// ── Red "something to see here" dots on the top tabs ─────────────────────────
+// Maintenance: a building with a red number on Charts (loadCard in
+// workorders.js). Compliance: a building with any overdue item
+// (compliance.js). Each area keeps a list of building → reasons; the dot
+// shows while any building has a reason, and hovering names them. It clears
+// when the problem does, not when the tab is clicked. To add another area
+// later (Equipment, Housekeeping), call setTabAlert with its group name.
+var TAB_ALERTS = { maintenance: {}, compliance: {} };
+
+function setTabAlert(group, code, reasons) {
+  if (!TAB_ALERTS[group]) TAB_ALERTS[group] = {};
+  var inView = communityProperties().some(function(p) { return p.code === code; });
+  if (reasons && reasons.length && inView) TAB_ALERTS[group][code] = reasons;
+  else delete TAB_ALERTS[group][code];
+  drawTabAlert(group);
+}
+
+function clearTabAlerts(group) {
+  TAB_ALERTS[group] = {};
+  drawTabAlert(group);
+}
+
+function drawTabAlert(group) {
+  var btn = document.querySelector('.top-tabs [data-group="' + group + '"]');
+  if (!btn) return;
+  var alerts = TAB_ALERTS[group] || {};
+  var lines = Object.keys(alerts).sort().map(function(code) { return code + ": " + alerts[code].join(", "); });
+  var dot = btn.querySelector(".tab-alert-dot");
+  if (!lines.length) {
+    if (dot) dot.remove();
+    btn.removeAttribute("title");
+    return;
+  }
+  if (!dot) {
+    dot = document.createElement("span");
+    dot.className = "tab-alert-dot";
+    dot.setAttribute("aria-label", "Needs attention");
+    btn.appendChild(dot);
+  }
+  btn.title = "Needs attention —\n" + lines.join("\n");
+}
+
 function renderNav() {
   var group = NAV_GROUP[currentTab];
   // Housekeeping works from the room list, so it's there wherever Rooms is.

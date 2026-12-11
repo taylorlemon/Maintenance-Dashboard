@@ -1125,6 +1125,13 @@ async function loadCard(prop) {
     pmCountEl.textContent = pmOverdue.length;
     pmCountEl.className = "pm-count " + (pmOverdue.length === 0 ? "success" : pmOverdue.length <= 3 ? "warn" : "danger");
 
+    // The red dot on the Maintenance tab: the same red lines as the numbers above.
+    var reds = [];
+    if (overdueTasks.length > 15) reds.push(overdueTasks.length + " overdue work orders");
+    if (pmOverdue.length > 3) reds.push(pmOverdue.length + " overdue PM tasks");
+    if (typeof avgDays === "number" && avgDays > 14) reds.push(avgDays + " avg days to complete");
+    setTabAlert("maintenance", prop.code, reds);
+
     var pmListEl = document.getElementById("pm-list-" + prop.code);
     if (pmOverdue.length === 0) {
       pmListEl.innerHTML = '<div class="no-overdue">✓ No overdue PM tasks</div>';
@@ -1214,6 +1221,10 @@ async function loadAll() {
   });
   document.getElementById("grid").innerHTML = "";
   hideTrendChart();
+  // Start the tab dots fresh (a building may have left the view); Compliance
+  // isn't loaded until its tab is opened, so check its overdue items quietly.
+  clearTabAlerts("maintenance");
+  if (typeof checkComplianceAlerts === "function") checkComplianceAlerts();
   setStatus("Connecting to Asana API…", "loading");
   communityProperties().forEach(function(prop, i) { buildCard(prop, i); });
   // The view picker and trend chart don't depend on the cards (the chart

@@ -1216,6 +1216,20 @@
 
   .top-tab:hover { border-color: var(--accent); color: var(--accent); }
 
+  /* Red "something to see here" dot (drawTabAlert in js/shared.js) */
+  .top-tab { position: relative; }
+  .tab-alert-dot {
+    position: absolute;
+    top: -5px;
+    right: -5px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--danger);
+    border: 2px solid var(--bg, #fff);
+    pointer-events: none;
+  }
+
   .top-tab.active {
     background: var(--accent);
     border-color: var(--accent);

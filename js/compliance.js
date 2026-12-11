@@ -27,6 +27,44 @@ async function getComplianceTasks(sectionGid) {
   return tasks.filter(function(t) { return !t.completed; });
 }
 
+// A building's open compliance items, from StoneAnchor or Asana.
+async function complianceOpenTasks(prop) {
+  return onStoneAnchor(prop)
+    ? await saTasks(await saListIds(prop.code, "compliance"), true)
+    : await getComplianceTasks(prop.complianceGid);
+}
+
+function complianceOverdue(tasks) {
+  var now = today0();
+  return tasks.filter(function(t) { return t.due_on && new Date(t.due_on) < now; });
+}
+
+function complianceAlertReasons(overdue) {
+  return overdue.length ? [overdue.length + " overdue item" + (overdue.length === 1 ? "" : "s")] : [];
+}
+
+// The red dot on the Compliance tab: any building with any overdue item.
+// Runs at sign-in and on Refresh (from loadAll in workorders.js), without
+// drawing the Compliance page. checkComplianceAlert does one building (live
+// updates). A slow answer from an older check is ignored.
+var complianceAlertSeq = 0;
+async function checkComplianceAlerts() {
+  var seq = ++complianceAlertSeq;
+  clearTabAlerts("compliance");
+  await Promise.all(communityProperties().map(function(prop) { return checkComplianceAlert(prop, seq); }));
+}
+
+async function checkComplianceAlert(prop, seq) {
+  if (!prop.complianceGid && !onStoneAnchor(prop)) return;
+  try {
+    var overdue = complianceOverdue(await complianceOpenTasks(prop));
+    if (seq && seq !== complianceAlertSeq) return;
+    setTabAlert("compliance", prop.code, complianceAlertReasons(overdue));
+  } catch (err) {
+    console.warn("Compliance check for the tab dot failed:", prop.code, err);
+  }
+}
+
 function buildComplianceCard(prop, index) {
   var card = document.createElement("div");
   card.className = "card";
@@ -67,9 +105,7 @@ async function loadComplianceCard(prop) {
     return;
   }
   try {
-    var tasks = onStoneAnchor(prop)
-      ? await saTasks(await saListIds(prop.code, "compliance"), true)
-      : await getComplianceTasks(prop.complianceGid);
+    var tasks = await complianceOpenTasks(prop);
     var now = today0();
     var in30 = new Date(now); in30.setDate(in30.getDate() + 30);
 
@@ -81,6 +117,7 @@ async function loadComplianceCard(prop) {
       .filter(function(t) { return t.due_on && new Date(t.due_on) >= now && new Date(t.due_on) <= in30; })
       .sort(function(a, b) { return new Date(a.due_on) - new Date(b.due_on); });
 
+    setTabAlert("compliance", prop.code, complianceAlertReasons(overdue));
     document.getElementById("compliance-overdue-" + prop.code).textContent = overdue.length;
     document.getElementById("compliance-upcoming-" + prop.code).textContent = upcoming.length;
 

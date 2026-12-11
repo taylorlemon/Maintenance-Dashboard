@@ -94,6 +94,7 @@ function liveRefreshCards(code) {
   liveSoon("cards-" + code, 1500, function() {
     if (document.getElementById("card-" + code) && typeof loadCard === "function") loadCard(prop);
     if (document.getElementById("compliance-card-" + code) && typeof loadComplianceCard === "function") loadComplianceCard(prop);
+    else if (typeof checkComplianceAlert === "function") checkComplianceAlert(prop);  // just the tab's red dot
   });
 }
 
