@@ -11,6 +11,8 @@
 // is assigned to anyone, so everyone on the building gets the same email.
 // Buildings with nothing urgent, overdue or due today get no email, and the
 // task_digest_sends table makes sure no building gets two on the same day.
+// Only buildings whose "Daily email" switch is on (properties.daily_email,
+// set in Admin → Facilities) get one; every building starts off.
 //
 // Deploy notes: deployed with JWT verification turned off (the scheduler
 // isn't a signed-in person):
@@ -135,7 +137,7 @@ Deno.serve(async (req) => {
     const sb = createClient(SUPABASE_URL!, SUPABASE_SERVICE_ROLE_KEY!);
     const paused = await pausedCompanyIds(sb);
 
-    let propQuery = sb.from("properties").select("code, name, company_id, time_zone").order("name");
+    let propQuery = sb.from("properties").select("code, name, company_id, time_zone, daily_email").order("name");
     if (body.only) propQuery = propQuery.eq("code", body.only);
     const { data: properties, error: propErr } = await propQuery;
     if (propErr) return jsonResponse({ error: propErr.message }, 500);
@@ -147,6 +149,8 @@ Deno.serve(async (req) => {
       const hour = hourIn(p.time_zone);
       if (!body.anyHour && (hour < SEND_HOUR || hour >= LAST_HOUR)) continue;
       if (paused.has(p.company_id)) { results.push(`${p.code}: skipped, its company is paused`); continue; }
+      // Each building's on/off switch (Admin → Facilities, added 2026-12-11).
+      if (!p.daily_email) { results.push(`${p.code}: skipped, its daily email is switched off`); continue; }
       const today = dayIn(p.time_zone);
 
       // Claim today's check for this building first, so later hourly runs (or a

@@ -16,7 +16,7 @@ async function loadProperties() {
   ALL_PROPERTIES = res.data.map(function(row) {
     return { code: row.code, name: row.name, companyId: row.company_id, timeZone: row.time_zone, capexSection: row.asana_capex_section_name,
       gid: row.asana_project_gid, pmGid: row.asana_pm_section_gid, rtGid: row.asana_rt_section_gid, complianceGid: row.asana_compliance_section_gid,
-      taskSource: row.task_source || "asana" };
+      taskSource: row.task_source || "asana", dailyEmail: !!row.daily_email };
   });
   applyCompanyScope();
 }

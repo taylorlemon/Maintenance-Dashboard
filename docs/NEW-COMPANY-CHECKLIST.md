@@ -76,7 +76,7 @@ Typed something wrong? Click **Edit** next to the building, fix it, and click **
 5. Tell them to invite the rest of their people from **Admin → Users**, ticking which buildings each person can see:
    - **Admin, Editor or Viewer** for office staff, who use the full dashboard.
    - **Staff** for maintenance techs and front desk. They only see their buildings' Work Orders, PM and Room Turns,
-     and they get the 6am work order email.
+     Staff never get the 6am work order email (it goes to Admins and Editors only).
 
 ---
 
@@ -100,8 +100,9 @@ Go to **Admin → Company → Run Health Check**. It shows a ✓ or ✗ for each
 ## Part 6: The first few days
 
 - [ ] **Every hour,** StoneAnchor records each building's work order numbers, so the trend charts fill in from day one.
-- [ ] **Every morning at 6am** (building time), their Staff get the work order email, only when something is urgent,
-      overdue or due today.
+- [ ] **Every morning at 6am** (building time), their Admins and the building's Editors get the work order email,
+      only when something is urgent, overdue or due today, and only for buildings whose **Daily Email** switch is on
+      in Admin → Facilities. Every building starts off; the Executive turns it on.
 - [ ] **Every Monday morning,** their Admins get the compliance email, only if something is overdue or due within a week.
 - [ ] **When a vendor contract is within 30 days of expiring,** their Admins get the contract alert.
 - [ ] **On the 1st of the month,** their Admins get the monthly work order summary, one per building.

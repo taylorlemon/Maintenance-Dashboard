@@ -41,7 +41,7 @@ async function loadAdminFacilities() {
 
 function renderAdminFacilities() {
   var body = document.getElementById("facilitiesTableBody");
-  if (!PROPERTIES.length) { body.innerHTML = '<tr><td colspan="7">No facilities yet.</td></tr>'; return; }
+  if (!PROPERTIES.length) { body.innerHTML = '<tr><td colspan="8">No facilities yet.</td></tr>'; return; }
   body.innerHTML = PROPERTIES.map(function(p) {
     var onSA = onStoneAnchor(p);
     var asanaStatus = onSA ? '<span style="color:var(--success)">StoneAnchor</span>' : p.gid
@@ -60,6 +60,7 @@ function renderAdminFacilities() {
       '<td>' + asanaStatus + '</td>' +
       '<td>' + complianceStatus + '</td>' +
       '<td>' + capexStatus + '</td>' +
+      '<td>' + dailyEmailCell(p) + '</td>' +
       '<td style="white-space:nowrap;"><button type="button" class="admin-save-btn facility-edit-btn">Edit</button> ' +
         // Executive-only while StoneAnchor's own task lists are being rolled out.
         (isExecutive() && (p.gid || p.pmGid || p.rtGid || p.complianceGid) ? '<button type="button" class="admin-save-btn facility-import-btn">Import from Asana</button> ' : "") +
@@ -76,9 +77,40 @@ function renderAdminFacilities() {
   body.querySelectorAll(".facility-import-btn").forEach(function(btn) {
     btn.addEventListener("click", function() { openAsanaImport(btn.closest("tr").getAttribute("data-code")); });
   });
+  body.querySelectorAll(".facility-email-toggle").forEach(function(box) {
+    box.addEventListener("change", function() { setDailyEmail(box.closest("tr").getAttribute("data-code"), box); });
+  });
   body.querySelectorAll(".facility-edit-btn").forEach(function(btn) {
     btn.addEventListener("click", function() { startEditFacility(btn.closest("tr").getAttribute("data-code")); });
   });
+}
+
+// The daily 6am work order email (tasks-digest), on or off for each building.
+// Every building starts off. Only the Executive can change it (the database
+// only lets the Executive change a building); Admins see whether it's on.
+function dailyEmailCell(p) {
+  if (!isExecutive()) {
+    return p.dailyEmail ? '<span style="color:var(--success)">On</span>' : '<span style="color:var(--text-muted)">Off</span>';
+  }
+  return '<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;white-space:nowrap;">' +
+    '<input type="checkbox" class="facility-email-toggle"' + (p.dailyEmail ? " checked" : "") + '> ' +
+    '<span>' + (p.dailyEmail ? "On" : "Off") + '</span></label>';
+}
+
+async function setDailyEmail(code, box) {
+  var p = PROPERTIES.find(function(x) { return x.code === code; });
+  if (!p) return;
+  var on = box.checked;
+  box.disabled = true;
+  var res = await sb.from("properties").update({ daily_email: on }).eq("code", code).select("code");
+  box.disabled = false;
+  if (res.error || !res.data || !res.data.length) {
+    box.checked = !on;
+    alert("Couldn't change " + p.name + "'s daily email: " + (res.error ? res.error.message : "not allowed"));
+    return;
+  }
+  p.dailyEmail = on;
+  box.nextElementSibling.textContent = on ? "On" : "Off";
 }
 
 // Editing reuses the "Add a Facility" form: it's filled in with the facility's
