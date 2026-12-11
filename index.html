@@ -897,7 +897,64 @@
 <script src="js/housekeeping.js"></script>
 <script>
 
+// Phones on mobile data sometimes drop one of the script files above. Without
+// this check the setup below stops partway at the first missing piece and
+// leaves buttons dead (Sentry: handleAddFacility, saveAnnualBudget, Dec 2026).
+// One function (or library) from each file proves that file arrived. If any
+// is missing: reload once quietly; if it's still missing, show a tap-to-
+// refresh banner and tell Sentry which file it was.
+var REQUIRED_SCRIPTS = [
+  ["Supabase library", function() { return typeof supabase !== "undefined"; }],
+  ["JSZip library", function() { return typeof JSZip !== "undefined"; }],
+  ["jsPDF library", function() { return typeof jspdf !== "undefined"; }],
+  ["js/shared.js", function() { return typeof loadProperties === "function"; }],
+  ["js/xlsx-writer.js", function() { return typeof buildXlsxWorkbook === "function"; }],
+  ["js/workorders.js", function() { return typeof daysOverdue === "function"; }],
+  ["js/compliance.js", function() { return typeof complianceDaysOverdue === "function"; }],
+  ["js/live.js", function() { return typeof startLiveUpdates === "function"; }],
+  ["js/vendors.js", function() { return typeof loadVendors === "function"; }],
+  ["js/admin.js", function() { return typeof handleAddFacility === "function"; }],
+  ["js/company-report.js", function() { return typeof crMoney === "function"; }],
+  ["js/capex.js", function() { return typeof saveAnnualBudget === "function"; }],
+  ["js/tasks.js", function() { return typeof showStaffApp === "function"; }],
+  ["js/rooms.js", function() { return typeof openRoomsTab === "function"; }],
+  ["js/housekeeping.js", function() { return typeof openHousekeepingTab === "function"; }]
+];
+
+// Returns true if everything arrived; otherwise reloads or shows the banner.
+function checkScriptsLoaded() {
+  var missing = REQUIRED_SCRIPTS.filter(function(s) { return !s[1](); }).map(function(s) { return s[0]; });
+  var KEY = "sa_partial_load_retry";
+  var lastRetry = 0;
+  try { lastRetry = parseInt(sessionStorage.getItem(KEY) || "0", 10); } catch (e) {}
+  if (missing.length === 0) {
+    try { sessionStorage.removeItem(KEY); } catch (e) {}
+    return true;
+  }
+  // First failure (or the last retry was over a minute ago): reload quietly.
+  if (Date.now() - lastRetry > 60000) {
+    try { sessionStorage.setItem(KEY, String(Date.now())); } catch (e) {}
+    location.reload();
+    return false;
+  }
+  // Already retried and it's still missing: tell the person, and Sentry.
+  if (typeof Sentry !== "undefined") {
+    Sentry.captureMessage("Page partly loaded after retry; missing: " + missing.join(", "), "warning");
+  }
+  var banner = document.createElement("button");
+  banner.type = "button";
+  banner.className = "partial-load-banner";
+  banner.textContent = "The page didn't fully load. Tap here to refresh.";
+  banner.addEventListener("click", function() {
+    try { sessionStorage.removeItem(KEY); } catch (e) {}
+    location.reload();
+  });
+  document.body.insertBefore(banner, document.body.firstChild);
+  return false;
+}
+
 window.onload = function() {
+  if (!checkScriptsLoaded()) return;
   document.getElementById("refreshBtn").addEventListener("click", refreshData);
   document.getElementById("viewSelect").addEventListener("change", function() { applyView(this.value); });
   // Scoped to the trend chart's own buttons — the CapEx and Admin tabs reuse
