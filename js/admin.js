@@ -30,6 +30,8 @@ function renderAdminView() {
   document.getElementById("adminFacilitiesGroup").style.display = adminView === "facilities" ? "" : "none";
   document.getElementById("adminUsersGroup").style.display = adminView === "users" ? "" : "none";
   document.getElementById("adminExpenseAuditGroup").style.display = adminView === "expenses" ? "" : "none";
+  document.getElementById("adminYearEndGroup").style.display = adminView === "yearend" ? "" : "none";
+  if (adminView === "yearend") renderYearEndPanel();
 }
 
 // ── Admin: facilities ────────────────────────────────────────────────────

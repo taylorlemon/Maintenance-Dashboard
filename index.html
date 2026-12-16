@@ -622,7 +622,37 @@
       <button class="range-btn active" data-view="facilities">Facilities</button>
       <button class="range-btn" data-view="users">Users</button>
       <button class="range-btn" data-view="expenses">Expense Audit</button>
+      <button class="range-btn" data-view="yearend">Year-End Report</button>
     </div>
+  </div>
+
+  <div id="adminYearEndGroup" style="display:none;">
+  <div class="config-panel">
+    <div class="config-title">Year-End Report</div>
+    <div class="config-note">
+      A wrap-up of a building's year. The <b>PDF</b> is a 1–2 page summary for owners and management (no staff names):
+      the year compared with last year, work orders by month, busiest rooms and repeat problems, spending vs budget,
+      room turns, PM, compliance, housekeeping and a look at the year ahead. The <b>Excel</b> file has every log behind it,
+      one tab per area. The <b>zip</b> has both, plus each tab as its own Excel file. A year that isn't over yet runs
+      year to date and is compared with the same dates last year.
+    </div>
+    <div class="capex-form" style="margin-top:14px;">
+      <div class="capex-field">
+        <label class="config-label" for="yeYear">Year</label>
+        <select class="config-input" id="yeYear"></select>
+      </div>
+      <div class="capex-field">
+        <label class="config-label" for="yeBuilding">Building</label>
+        <select class="config-input" id="yeBuilding"></select>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:14px;">
+      <button class="config-btn ye-btn" type="button" onclick="runYearEndReport('pdf')">Download PDF</button>
+      <button class="config-btn ye-btn" type="button" onclick="runYearEndReport('xlsx')">Download Excel</button>
+      <button class="config-btn ye-btn" type="button" onclick="runYearEndReport('zip')">Download Everything (zip)</button>
+    </div>
+    <div class="config-note" id="yeStatus" style="margin-top:10px;"></div>
+  </div>
   </div>
 
   <div id="adminCompanyGroup" style="display:none;">
@@ -891,6 +921,7 @@
 <script src="js/vendors.js"></script>
 <script src="js/admin.js"></script>
 <script src="js/company-report.js"></script>
+<script src="js/year-end-report.js"></script>
 <script src="js/capex.js"></script>
 <script src="js/tasks.js"></script>
 <script src="js/rooms.js"></script>
@@ -915,6 +946,7 @@ var REQUIRED_SCRIPTS = [
   ["js/vendors.js", function() { return typeof loadVendors === "function"; }],
   ["js/admin.js", function() { return typeof handleAddFacility === "function"; }],
   ["js/company-report.js", function() { return typeof crMoney === "function"; }],
+  ["js/year-end-report.js", function() { return typeof runYearEndReport === "function"; }],
   ["js/capex.js", function() { return typeof saveAnnualBudget === "function"; }],
   ["js/tasks.js", function() { return typeof showStaffApp === "function"; }],
   ["js/rooms.js", function() { return typeof openRoomsTab === "function"; }],
