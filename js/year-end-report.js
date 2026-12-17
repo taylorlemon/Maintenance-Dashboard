@@ -22,6 +22,8 @@
 // A PM round done within this many days of its due date counts as on time.
 var YE_PM_GRACE_DAYS = 7;
 
+var YE_TYPE_LABEL = { improvement: "Improvement", repair_replacement: "Repair/Replacement", other: "Other" };
+
 var YE_IMPORT_NAMES = { "asana import": "Asana", "trello import": "Trello" };
 
 // Words too common to point at a repeat problem ("fix the sink" and "sink
@@ -136,6 +138,15 @@ async function yeLoad(codes, year, progress) {
   d.projects = await yeAll("projects", "*", function(q) { return q.in("property_code", c); });
   d.expenses = await yeAll("expenses", "*", function(q) { return q.in("property_code", c).is("removed_at", null); });
   d.budgets = await yeAll("annual_budgets", "*", function(q) { return q.in("property_code", c); });
+  // Each project's to-do list and history, a few hundred projects at a time.
+  d.todos = [];
+  d.projectLog = [];
+  var pids = d.projects.map(function(p) { return p.id; });
+  for (var k = 0; k < pids.length; k += 200) {
+    var chunk = pids.slice(k, k + 200);
+    d.todos = d.todos.concat(await yeAll("todos", "id, project_id, title, due_date, completed, completed_at, created_at", function(q) { return q.in("project_id", chunk); }));
+    d.projectLog = d.projectLog.concat(await yeAll("project_log", "id, project_id, event_type, summary, created_at", function(q) { return q.in("project_id", chunk); }));
+  }
   d.vendors = await yeAll("vendors", "id, name", function(q) { return q.eq("company_id", cid); });
   var vids = d.vendors.map(function(v) { return v.id; });
   d.vendorBuildings = vids.length ? await yeAll("vendor_properties", "*", function(q) { return q.in("vendor_id", vids); }) : [];
@@ -305,7 +316,12 @@ function yeBuilding(prop, d, year) {
       if (yeIn(e.expense_date, start, end)) spentY += Number(e.amount) || 0;
     });
     var doneDay = p.completed_at ? day(p.completed_at) : null;
-    return { p: p, spentY: spentY, spentAll: spentAll, doneDay: doneDay };
+    return { p: p, spentY: spentY, spentAll: spentAll, doneDay: doneDay,
+      expenses: exp.filter(function(e) { return e.project_id === p.id; }).sort(function(a, b) { return a.expense_date < b.expense_date ? -1 : 1; }),
+      todos: (d.todos || []).filter(function(t) { return t.project_id === p.id; })
+        .sort(function(a, b) { return (a.completed ? 1 : 0) - (b.completed ? 1 : 0) || (a.created_at < b.created_at ? -1 : 1); }),
+      log: (d.projectLog || []).filter(function(l) { return l.project_id === p.id; }).sort(function(a, b) { return a.created_at < b.created_at ? -1 : 1; })
+        .map(function(l) { return { day: day(l.created_at), summary: l.summary, type: l.event_type }; }) };
   }).filter(function(x) {
     var p = x.p;
     if (x.spentY) return true;
@@ -456,6 +472,9 @@ function yePeriodLabel(s) {
   return s.partial ? "January 1 – " + yeFmt(s.end, true) + ", " + s.Y + " (year to date)" : "January 1 – December 31, " + s.Y;
 }
 
+// "$1,234", or "−$704" for a refund.
+function yeMoney(n) { n = Number(n) || 0; return (n < 0 ? "−" : "") + crMoney(Math.abs(n)); }
+
 function yeMoneyOrDash(n) { return n === null || n === undefined ? "—" : crMoney(n); }
 
 // A small two-column table: label on the left, number on the right.
@@ -582,7 +601,7 @@ function yeBuildingPages(doc, s, companyName, first) {
     var st = { in_progress: "In progress", completed: "Completed " + yeFmt(x.doneDay, true), on_hold: "On hold", planned: "Planned" }[x.p.status] || x.p.status;
     return [x.p.name, st, crMoney(x.spentY)];
   });
-  if (s.projects.length > 8) projRows.push([{ content: "+ " + (s.projects.length - 8) + " more in the Excel file", colSpan: 3, styles: { textColor: CR_COLORS.muted } }]);
+  if (s.projects.length > 8) projRows.push([{ content: "+ " + (s.projects.length - 8) + " more — every project is on the CapEx Projects pages", colSpan: 3, styles: { textColor: CR_COLORS.muted } }]);
   var projEnd = crTable(doc, 76, ["Project", "Status", "Spent " + s.Y], projRows.length ? projRows : [["No CapEx projects this year", "", ""]],
     { margin: { left: 290, right: 40 }, styles: { fontSize: 7.5, cellPadding: 2.6, textColor: CR_COLORS.ink, lineColor: CR_COLORS.grid, lineWidth: 0.5 },
       columnStyles: { 2: { halign: "right", cellWidth: 60 }, 1: { cellWidth: 80 } } });
@@ -636,6 +655,137 @@ function yeBuildingPages(doc, s, companyName, first) {
     if (ny + lines.length * 9 > 755) { doc.addPage(); ny = 50; }
     yeText(doc, lines, 40, ny, 7, CR_COLORS.muted);
   }
+
+  yeProjectPages(doc, s);
+}
+
+function yeProjectStatus(p) {
+  if (p.denied) return "Denied";
+  return { in_progress: "In progress", completed: "Completed", on_hold: "On hold", planned: "Planned" }[p.status] || p.status || "";
+}
+
+function yeApprovalText(p) {
+  var where = function(loc) { return loc ? " (" + loc + ")" : ""; };
+  if (p.denied) return "Denied by " + (p.denied_by || "—") + where(p.denied_location) + (p.denied_date ? " on " + yeFmt(p.denied_date) : "");
+  if (p.approved) return "Approved by " + (p.approved_by || "—") + where(p.approved_location) + (p.approved_date ? " on " + yeFmt(p.approved_date) : "");
+  return "Not yet approved";
+}
+
+// One snapshot per CapEx project of the year: what it was, where it stands,
+// the money, every expense with its notes, the to-do list and its history.
+// Starts on a new page and runs as long as it needs to.
+function yeProjectPages(doc, s) {
+  if (!s.projects.length) return;
+  var typeLabel = YE_TYPE_LABEL, catLabel = YE_TYPE_LABEL;
+  var small = { fontSize: 7.3, cellPadding: 2.2, textColor: CR_COLORS.ink, lineColor: CR_COLORS.grid, lineWidth: 0.5, overflow: "linebreak" };
+  var light = { fillColor: [245, 239, 230], textColor: CR_COLORS.muted, fontStyle: "normal" };
+  var bottom = 750;
+  var y;
+  var room = function(h) { if (y + h > bottom) { doc.addPage(); y = 50; } };
+  var table = function(head, body, opts) {
+    return crTable(doc, y, head, body, Object.assign({ margin: { left: 40, right: 40, top: 50, bottom: 42 }, styles: small, headStyles: light }, opts || {}));
+  };
+
+  doc.addPage();
+  y = 44;
+  yeText(doc, s.name + " · " + s.Y + " CapEx Projects", 40, y, 12, CR_COLORS.accent, true);
+  var totY = s.projects.reduce(function(n, x) { return n + x.spentY; }, 0);
+  var done = s.projects.filter(function(x) { return x.p.status === "completed" && !x.p.denied; }).length;
+  y += 14;
+  yeText(doc, s.projects.length + " project" + (s.projects.length === 1 ? "" : "s") + " this year · " + done + " completed · " +
+    crMoney(totY) + " spent on projects in " + s.Y + (s.budgetY ? " of a " + crMoney(s.budgetY) + " budget" : ""), 40, y, 8.5, CR_COLORS.muted);
+  y += 22;
+
+  s.projects.forEach(function(x, i) {
+    var p = x.p;
+    // Roughly how tall this project will be; if it won't fit in what's left of
+    // the page but would fit on a fresh one, start it on a fresh one.
+    doc.setFontSize(8.5);
+    var est = 120 + doc.splitTextToSize(p.description || "", 532).length * 11 +
+      Math.min(x.expenses.length, 21) * 16 + Math.min(x.todos.length, 16) * 16 + (x.log.length ? 24 : 0);
+    if (y + est > bottom && est < bottom - 60 && y > 120) { doc.addPage(); y = 50; }
+    room(120);
+    if (i > 0 && y > 60) {
+      doc.setDrawColor.apply(doc, CR_COLORS.accent);
+      doc.setLineWidth(1);
+      doc.line(40, y - 10, 572, y - 10);
+      y += 6;
+    }
+
+    // Name, with its status on the right.
+    var status = yeProjectStatus(p);
+    doc.setFontSize(12);
+    doc.setFont(undefined, "bold");
+    var nameLines = doc.splitTextToSize(p.name || "Project", 420);
+    yeText(doc, nameLines, 40, y, 12, CR_COLORS.ink, true);
+    yeText(doc, status.toUpperCase(), 572, y, 8, p.denied ? CR_COLORS.danger : status === "Completed" ? CR_COLORS.completed : CR_COLORS.accent, true, { align: "right" });
+    y += nameLines.length * 14;
+
+    var when = [typeLabel[p.project_type] || p.project_type, p.start_date ? "Started " + yeFmt(p.start_date) : "",
+      p.target_date ? "Target " + yeFmt(p.target_date) : "", x.doneDay ? "Completed " + yeFmt(x.doneDay) : ""].filter(Boolean).join(" · ");
+    if (when) { yeText(doc, when, 40, y, 8, CR_COLORS.muted); y += 11; }
+    yeText(doc, yeApprovalText(p), 40, y, 8, p.denied ? CR_COLORS.danger : CR_COLORS.muted);
+    y += 14;
+
+    // Description.
+    doc.setFontSize(8.5);
+    var desc = doc.splitTextToSize(p.description && p.description.trim() ? p.description.trim() : "No description was written for this project.", 532);
+    desc.forEach(function(line) {
+      room(11);
+      yeText(doc, line, 40, y, 8.5, p.description && p.description.trim() ? CR_COLORS.ink : CR_COLORS.muted);
+      y += 11;
+    });
+    y += 2;
+
+    // The money.
+    var budget = Number(p.budget) || 0;
+    var left = budget - x.spentAll;
+    room(40);
+    y = table(["Budget", "Spent in " + s.Y, "Spent all time", budget ? (left < 0 ? "Over budget" : "Left") : "Left"],
+      [[budget ? crMoney(budget) : "Not set", crMoney(x.spentY), crMoney(x.spentAll), budget ? crMoney(Math.abs(left)) + " (" + Math.round(100 * x.spentAll / budget) + "% used)" : "—"]],
+      { styles: Object.assign({}, small, { fontSize: 8, halign: "center" }), headStyles: Object.assign({}, light, { halign: "center" }),
+        didParseCell: function(h) { if (h.section === "body" && h.column.index === 3 && budget && left < 0) { h.cell.styles.textColor = CR_COLORS.danger; h.cell.styles.fontStyle = "bold"; } } }) + 8;
+
+    // Every expense, with its notes.
+    if (x.expenses.length) {
+      room(40);
+      var rows = x.expenses.slice(0, 20).map(function(e) {
+        return [yeFmt(e.expense_date), e.vendor || "—", catLabel[e.category] || e.category || "", yeMoney(e.amount), e.notes || ""];
+      });
+      if (x.expenses.length > 20) rows.push([{ content: "+ " + (x.expenses.length - 20) + " more in the Excel file", colSpan: 5, styles: { textColor: CR_COLORS.muted } }]);
+      y = table(["Expense date", "Vendor", "Category", "Amount", "Notes"], rows,
+        { columnStyles: { 0: { cellWidth: 62 }, 1: { cellWidth: 110 }, 2: { cellWidth: 72 }, 3: { cellWidth: 58, halign: "right" } } }) + 8;
+    } else {
+      room(14);
+      yeText(doc, "No expenses recorded.", 40, y + 2, 7.5, CR_COLORS.muted);
+      y += 12;
+    }
+
+    // To-do list.
+    if (x.todos.length) {
+      room(40);
+      var open = x.todos.filter(function(t) { return !t.completed; }).length;
+      var todoRows = x.todos.slice(0, 15).map(function(t) {
+        return [t.title, t.completed ? "Done" + (t.completed_at ? " " + yeFmt(crDay(t.completed_at, s.tz)) : "") : "Open" + (t.due_date ? ", due " + yeFmt(t.due_date) : "")];
+      });
+      if (x.todos.length > 15) todoRows.push([{ content: "+ " + (x.todos.length - 15) + " more in the Excel file", colSpan: 2, styles: { textColor: CR_COLORS.muted } }]);
+      y = table(["To-do list (" + (x.todos.length - open) + " of " + x.todos.length + " done)", ""], todoRows,
+        { columnStyles: { 1: { cellWidth: 110 } },
+          didParseCell: function(h) { if (h.section === "body" && h.column.index === 1 && /^Open/.test(h.cell.raw || "")) h.cell.styles.textColor = CR_COLORS.accent; } }) + 8;
+    }
+
+    // History: approvals, status and budget changes.
+    if (x.log.length) {
+      doc.setFontSize(7.3);
+      var hist = doc.splitTextToSize("History: " + x.log.map(function(l) { return yeFmt(l.day) + " — " + l.summary; }).join(" · "), 532);
+      hist.forEach(function(line) {
+        room(10);
+        yeText(doc, line, 40, y + 2, 7.3, CR_COLORS.muted);
+        y += 9.5;
+      });
+    }
+    y += 26;
+  });
 }
 
 // All the buildings side by side (only in the company-wide report).
@@ -776,12 +926,13 @@ function yeSheets(stats) {
 
   sheets.push({ name: "CapEx Projects", columns: [B, yeCol("Project", 34), yeCol("Type", 14), yeCol("Status", 12), yeCol("Budget", 12, "money"),
     yeCol("Spent this year", 14, "money"), yeCol("Spent all time", 14, "money"), yeCol("Start", 12, "date"), yeCol("Target", 12, "date"), yeCol("Completed", 12, "date"),
-    yeCol("Description", 50)],
+    yeCol("Approval", 44), yeCol("To-dos done", 11, "int"), yeCol("To-dos open", 11, "int"), yeCol("Description", 60)],
     rows: rows(function(s) {
       return s.projects.map(function(x) {
         var p = x.p;
-        return [s.name, p.name, p.project_type, ({ in_progress: "In progress", completed: "Completed", on_hold: "On hold", planned: "Planned" })[p.status] || p.status,
-          p.budget, x.spentY, x.spentAll, p.start_date, p.target_date, x.doneDay, p.description];
+        var todosDone = x.todos.filter(function(t) { return t.completed; }).length;
+        return [s.name, p.name, YE_TYPE_LABEL[p.project_type] || p.project_type, yeProjectStatus(p),
+          p.budget, x.spentY, x.spentAll, p.start_date, p.target_date, x.doneDay, yeApprovalText(p), todosDone, x.todos.length - todosDone, p.description];
       });
     }) });
 
@@ -791,9 +942,35 @@ function yeSheets(stats) {
     yeCol("Amount", 12, "money"), yeCol("Status", 10), yeCol("Notes", 40)],
     rows: rows(function(s) {
       return s.expYear.map(function(e) {
-        return [s.name, e.expense_date, e.project_id ? (projName[e.project_id] || "(project)") : "Other expense (no project)", e.vendor, e.category,
+        return [s.name, e.expense_date, e.project_id ? (projName[e.project_id] || "(project)") : "Other expense (no project)", e.vendor, YE_TYPE_LABEL[e.category] || e.category,
           Number(e.amount), e.status, e.notes];
       });
+    }) });
+
+  sheets.push({ name: "Project Expenses", columns: [B, yeCol("Project", 30), yeCol("Date", 12, "date"), yeCol("Vendor", 24), yeCol("Category", 18),
+    yeCol("Amount", 12, "money"), yeCol("Status", 10), yeCol("Notes", 50)],
+    rows: rows(function(s) {
+      return s.projects.reduce(function(out, x) {
+        return out.concat(x.expenses.map(function(e) {
+          return [s.name, x.p.name, e.expense_date, e.vendor, YE_TYPE_LABEL[e.category] || e.category, Number(e.amount), e.status, e.notes];
+        }));
+      }, []);
+    }) });
+
+  sheets.push({ name: "Project To-Dos", columns: [B, yeCol("Project", 30), yeCol("To-do", 50), yeCol("Done", 8), yeCol("Completed", 12, "date"), yeCol("Due", 12, "date"), yeCol("Added", 12, "date")],
+    rows: rows(function(s) {
+      return s.projects.reduce(function(out, x) {
+        return out.concat(x.todos.map(function(t) {
+          return [s.name, x.p.name, t.title, t.completed ? "Yes" : "No", t.completed_at ? crDay(t.completed_at, s.tz) : null, t.due_date, crDay(t.created_at, s.tz)];
+        }));
+      }, []);
+    }) });
+
+  sheets.push({ name: "Project History", columns: [B, yeCol("Project", 30), yeCol("Date", 12, "date"), yeCol("What happened", 80)],
+    rows: rows(function(s) {
+      return s.projects.reduce(function(out, x) {
+        return out.concat(x.log.map(function(l) { return [s.name, x.p.name, l.day, l.summary]; }));
+      }, []);
     }) });
 
   sheets.push({ name: "Budget", columns: [B, yeCol("Year", 8, "int"), yeCol("Budget", 14, "money"), yeCol("CapEx spending", 15, "money"),
