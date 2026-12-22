@@ -84,6 +84,23 @@ function today0() {
   var d = new Date(); d.setHours(0,0,0,0); return d;
 }
 
+// A due date like "2026-12-22" -> that calendar day at local midnight.
+// Never use new Date("2026-12-22") for these: it reads the date as midnight
+// in London, which is the evening before in Utah and Nevada, so items due
+// today looked overdue and dates showed a day early.
+function dateOnly(s) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(s || ""));
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(s);
+}
+
+// "Due today" / "Due tomorrow" / "Due Dec 24" for a due date.
+function dueLabel(due) {
+  var diff = Math.round((dateOnly(due) - today0()) / 86400000);
+  if (diff === 0) return "Due today";
+  if (diff === 1) return "Due tomorrow";
+  return "Due " + dateOnly(due).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
 // ── Navigation ───────────────────────────────────────────────────────────────
 // Three areas across the top, each with a switch row underneath:
 //   Maintenance       — Lists · Charts · Rooms · Equipment

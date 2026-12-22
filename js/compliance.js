@@ -7,11 +7,7 @@
 
 function complianceDaysOverdue(due) {
   var today = today0();
-  return Math.round((today - new Date(due)) / 86400000);
-}
-
-function complianceFmtDue(due) {
-  return new Date(due).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return Math.round((today - dateOnly(due)) / 86400000);
 }
 
 async function getComplianceTasks(sectionGid) {
@@ -36,7 +32,7 @@ async function complianceOpenTasks(prop) {
 
 function complianceOverdue(tasks) {
   var now = today0();
-  return tasks.filter(function(t) { return t.due_on && new Date(t.due_on) < now; });
+  return tasks.filter(function(t) { return t.due_on && dateOnly(t.due_on) < now; });
 }
 
 function complianceAlertReasons(overdue) {
@@ -110,12 +106,12 @@ async function loadComplianceCard(prop) {
     var in30 = new Date(now); in30.setDate(in30.getDate() + 30);
 
     var overdue = tasks
-      .filter(function(t) { return t.due_on && new Date(t.due_on) < now; })
-      .sort(function(a, b) { return new Date(a.due_on) - new Date(b.due_on); });
+      .filter(function(t) { return t.due_on && dateOnly(t.due_on) < now; })
+      .sort(function(a, b) { return dateOnly(a.due_on) - dateOnly(b.due_on); });
 
     var upcoming = tasks
-      .filter(function(t) { return t.due_on && new Date(t.due_on) >= now && new Date(t.due_on) <= in30; })
-      .sort(function(a, b) { return new Date(a.due_on) - new Date(b.due_on); });
+      .filter(function(t) { return t.due_on && dateOnly(t.due_on) >= now && dateOnly(t.due_on) <= in30; })
+      .sort(function(a, b) { return dateOnly(a.due_on) - dateOnly(b.due_on); });
 
     setTabAlert("compliance", prop.code, complianceAlertReasons(overdue));
     document.getElementById("compliance-overdue-" + prop.code).textContent = overdue.length;
@@ -149,7 +145,7 @@ async function loadComplianceCard(prop) {
       ? '<div class="no-overdue">✓ Nothing due soon</div>'
       : '<ul class="overdue-list">' + upcoming.map(function(t) {
           return '<li class="overdue-item"><div class="overdue-dot" style="background:var(--series-1)"></div><div class="overdue-name">' + escapeHtml(t.name) + '</div>' +
-            '<div style="font-family:\'Share Tech Mono\',monospace;font-size:10px;color:var(--text-dim);white-space:nowrap">Due ' + complianceFmtDue(t.due_on) + '</div></li>';
+            '<div style="font-family:\'Share Tech Mono\',monospace;font-size:10px;color:var(--text-dim);white-space:nowrap">' + dueLabel(t.due_on) + '</div></li>';
         }).join("") + '</ul>';
 
   } catch (err) {

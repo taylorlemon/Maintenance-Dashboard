@@ -32,8 +32,7 @@ function setStatus(msg, type) {
 
 
 function daysOverdue(due) {
-  var today = new Date(); today.setHours(0,0,0,0);
-  return Math.round((today - new Date(due)) / 86400000);
+  return Math.round((today0() - dateOnly(due)) / 86400000);
 }
 
 
@@ -1067,8 +1066,8 @@ async function loadCard(prop) {
 
     // Work Order metrics
     var overdueTasks = openTasks
-      .filter(function(t) { return t.due_on && new Date(t.due_on) < now; })
-      .sort(function(a,b) { return new Date(a.due_on) - new Date(b.due_on); });
+      .filter(function(t) { return t.due_on && dateOnly(t.due_on) < now; })
+      .sort(function(a,b) { return dateOnly(a.due_on) - dateOnly(b.due_on); });
 
     document.getElementById("total-" + prop.code).textContent = openTasks.length;
 
@@ -1118,8 +1117,8 @@ async function loadCard(prop) {
 
     // PM section
     var pmOverdue = pmTasks
-      .filter(function(t) { return t.due_on && new Date(t.due_on) < now; })
-      .sort(function(a,b) { return new Date(a.due_on) - new Date(b.due_on); });
+      .filter(function(t) { return t.due_on && dateOnly(t.due_on) < now; })
+      .sort(function(a,b) { return dateOnly(a.due_on) - dateOnly(b.due_on); });
 
     var pmCountEl = document.getElementById("pm-count-" + prop.code);
     pmCountEl.textContent = pmOverdue.length;
@@ -1146,8 +1145,8 @@ async function loadCard(prop) {
     // Room Turns
     function fmtDue(due_on) {
       if (!due_on) return null;
-      var d = new Date(due_on);
-      return { label: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }), overdue: d < now };
+      var d = dateOnly(due_on);
+      return { label: dueLabel(due_on).replace(/^Due /, ""), overdue: d < now };
     }
 
     // Long columns show only the first few, then "+ N more", so one busy
