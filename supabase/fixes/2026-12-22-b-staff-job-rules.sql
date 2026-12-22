@@ -6,7 +6,7 @@
 --                                                       still sends one in (below)
 --   PM               see + work      —                  —
 --   Room Turns       see + work      see only           —
---   Housekeeping     yes             —                  yes
+--   Housekeeping     yes             yes (2026-12-22-d) yes
 --   Room equipment   edit            see                see
 --   6 AM email       yes (in the tasks-digest function, when the building's switch is on)
 --

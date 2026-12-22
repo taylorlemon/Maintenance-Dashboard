@@ -75,7 +75,7 @@ function hkOpen(el, mode, codes, code, section) {
   HK.el = el;
   HK.mode = mode;
   HK.codes = codes;
-  HK.canWork = isExecutive() || role === "admin" || role === "editor" || (role === "staff" && myStaffJob() !== "front_desk");
+  HK.canWork = isExecutive() || role === "admin" || role === "editor" || role === "staff";
   HK.canTypes = isExecutive() || role === "admin" || role === "editor";
   if (HK.code !== code) { HK.date = null; HK.adding = false; HK.editId = null; }
   HK.code = code;

@@ -88,11 +88,10 @@ function staffView() {
 }
 
 // Which switches each Staff job gets; the first is where they start.
-// Housekeeping: no task lists. Front desk: no housekeeping.
+// Housekeeping: no task lists. Front desk and Maintenance: everything.
 function staffViewsAllowed() {
   var job = myStaffJob();
   if (job === "housekeeping") return ["housekeeping", "rooms"];
-  if (job === "front_desk") return ["lists", "rooms"];
   return ["lists", "rooms", "housekeeping"];
 }
 
