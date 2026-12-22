@@ -117,31 +117,53 @@ async function loadComplianceCard(prop) {
     document.getElementById("compliance-overdue-" + prop.code).textContent = overdue.length;
     document.getElementById("compliance-upcoming-" + prop.code).textContent = upcoming.length;
 
-    var overdueEl = document.getElementById("compliance-overdue-" + prop.code);
-    overdueEl.className = "metric-value " + (overdue.length === 0 ? "success" : overdue.length <= 3 ? "warn" : "danger");
+    // Items with no due date can't be checked, so they never count as clear.
+    var undated = tasks.filter(function(t) { return !t.due_on; });
+    var notSetUp = tasks.length === 0;
 
+    var overdueEl = document.getElementById("compliance-overdue-" + prop.code);
+    overdueEl.className = "metric-value " + (notSetUp ? "" : overdue.length === 0 ? (undated.length ? "warn" : "success") : overdue.length <= 3 ? "warn" : "danger");
+
+    // Green "All Clear" only when the building has items, every one has a
+    // date, and none is overdue. Otherwise: Not Set Up (grey), N Overdue, or
+    // Dates Needed (yellow).
     var card = document.getElementById("compliance-card-" + prop.code);
     var pill = document.getElementById("compliance-pill-" + prop.code);
     card.classList.remove("all-clear", "has-overdue");
-    if (overdue.length === 0) {
-      card.classList.add("all-clear");
-      pill.textContent = "All Clear"; pill.className = "card-status-pill pill-ok";
-    } else {
+    if (notSetUp) {
+      pill.textContent = "Not Set Up"; pill.className = "card-status-pill pill-loading";
+    } else if (overdue.length > 0) {
       if (overdue.length > 3) card.classList.add("has-overdue");
       pill.textContent = overdue.length + " Overdue";
       pill.className = "card-status-pill " + (overdue.length <= 3 ? "pill-warn" : "pill-alert");
+    } else if (undated.length > 0) {
+      pill.textContent = "Dates Needed (" + undated.length + ")"; pill.className = "card-status-pill pill-warn";
+    } else {
+      card.classList.add("all-clear");
+      pill.textContent = "All Clear"; pill.className = "card-status-pill pill-ok";
     }
 
     var overdueListEl = document.getElementById("compliance-overdue-list-" + prop.code);
-    overdueListEl.innerHTML = overdue.length === 0
-      ? '<div class="no-overdue">✓ No overdue items</div>'
-      : '<ul class="overdue-list">' + overdue.map(function(t) {
-          return '<li class="overdue-item"><div class="overdue-dot"></div><div class="overdue-name">' + escapeHtml(t.name) + '</div>' +
-            '<div style="font-family:\'Share Tech Mono\',monospace;font-size:10px;color:var(--text-dim);white-space:nowrap">' + complianceDaysOverdue(t.due_on) + 'd overdue</div></li>';
-        }).join("") + '</ul>';
+    var undatedHtml = undated.length === 0 ? "" :
+      '<div style="font-size:11px;color:var(--warn);margin-top:6px">' + undated.length + ' item' + (undated.length === 1 ? ' has' : 's have') + ' no due date:</div>' +
+      '<ul class="overdue-list">' + undated.slice(0, 5).map(function(t) {
+        return '<li class="overdue-item"><div class="overdue-dot" style="background:var(--warn)"></div><div class="overdue-name">' + escapeHtml(t.name) + '</div>' +
+          '<div style="font-family:\'Share Tech Mono\',monospace;font-size:10px;color:var(--text-dim);white-space:nowrap">Date needed</div></li>';
+      }).join("") +
+      (undated.length > 5 ? '<li class="overdue-item"><div style="font-family:\'Share Tech Mono\',monospace;font-size:10px;color:var(--text-muted)">+ ' + (undated.length - 5) + ' more…</div></li>' : '') +
+      '</ul>';
+    overdueListEl.innerHTML = notSetUp
+      ? '<div style="font-size:11px;color:var(--text-muted)">No compliance items yet. Add them in the Compliance Tracking list below.</div>'
+      : (overdue.length === 0
+          ? (undated.length ? "" : '<div class="no-overdue">✓ No overdue items</div>')
+          : '<ul class="overdue-list">' + overdue.map(function(t) {
+              return '<li class="overdue-item"><div class="overdue-dot"></div><div class="overdue-name">' + escapeHtml(t.name) + '</div>' +
+                '<div style="font-family:\'Share Tech Mono\',monospace;font-size:10px;color:var(--text-dim);white-space:nowrap">' + complianceDaysOverdue(t.due_on) + 'd overdue</div></li>';
+            }).join("") + '</ul>') +
+        undatedHtml;
 
     var upcomingListEl = document.getElementById("compliance-upcoming-list-" + prop.code);
-    upcomingListEl.innerHTML = upcoming.length === 0
+    upcomingListEl.innerHTML = notSetUp ? "" : upcoming.length === 0
       ? '<div class="no-overdue">✓ Nothing due soon</div>'
       : '<ul class="overdue-list">' + upcoming.map(function(t) {
           return '<li class="overdue-item"><div class="overdue-dot" style="background:var(--series-1)"></div><div class="overdue-name">' + escapeHtml(t.name) + '</div>' +
