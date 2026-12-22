@@ -1,6 +1,6 @@
 # StoneAnchor — Growth & Robustness Plan
 
-Started 2026-07-30, last updated 2026-10-28. This is a living planning document —
+Started 2026-07-30, last updated 2026-12-22. This is a living planning document —
 update it as decisions get made or priorities change, rather than keeping that
 context only in chat history.
 
@@ -34,9 +34,35 @@ buildings at other companies — more robust, faster, and feeling like a real ap
   details are written into the code (e.g. the Asana section names for CapEx
   to-dos in `supabase/functions/asana-proxy`).
 
-## Next up — plan of record
+## Current plan — build order agreed 2026-12-22
 
-Agreed order, 2026-10-24. Each step makes the next one safer.
+**The full plan is in `docs/BUILD-PLAN.md`.** It replaces the "Next up" list
+below as the plan of record. Goal: a new building set up in one working day with
+no code change, running to the same standard as the current five (four Lionel
+Partners buildings plus Barton Creek, which belongs to Appian).
+
+1. Fix what's there: due dates, false "All Clear", Staff jobs, failed-job alert email
+2. Safety net: nightly off-site copy of uploaded files, restore test, two-step logins
+3. Compliance proof and notices: certificates, owners, missing-date and missing-proof notices, ALIC copies owed, inspector packet
+4. Equipment at full capacity: building equipment, PMs linked to equipment, depreciation and replacement forecast
+5. New building templates and spreadsheet import
+6. Emergency preparedness plan (with the installable, works-offline app)
+7. Vendor coverage: primary, backup and gaps by region
+8. Backup operator
+9. Readiness view
+
+Side project, running alongside: **"Claire,"** an executive assistant on
+Taylor's Lionel Admin login only. Phase 1, a read-only spoken rundown, starts
+once the due-date fix in step 1 is tested.
+
+The "Smaller known issues" below still apply. Staff jobs and unpausing the Test
+copy are now part of steps 1 and 2.
+
+## Earlier plan of record (2026-10-24)
+
+Agreed order, 2026-10-24. Each step makes the next one safer. Steps 1, 2 (domain),
+3 (Supabase Pro) and 4 (multi-company) are done; the installable app is now part
+of step 6 of the current plan, and the staging copy is StoneAnchor Test.
 
 ### 1. Treat Asana work order names as plain text — security fix — ✅ Done 2026-10-24
 
