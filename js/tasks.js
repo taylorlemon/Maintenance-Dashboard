@@ -122,7 +122,7 @@ function openComplianceTasks() {
 
 // Which lists each screen shows.
 function tkListAllowed(l) {
-  if (TK.mode === "staff") return TK_STAFF_KINDS.indexOf(l.kind) !== -1;
+  if (TK.mode === "staff") return (STAFF_SEE_KINDS[myStaffJob()] || TK_STAFF_KINDS).indexOf(l.kind) !== -1;
   if (TK.mode === "compliance") return l.kind === "compliance";
   return l.kind !== "compliance";
 }
@@ -238,7 +238,8 @@ async function openTasks(el, mode, codes, code) {
   TK.codes = codes;
   TK.code = code && codes.indexOf(code) !== -1 ? code : codes[0];
   var role = currentProfile.role;
-  TK.canWork = isExecutive() || role === "admin" || role === "editor" || role === "staff";
+  TK.canWorkRole = isExecutive() || role === "admin" || role === "editor" || role === "staff";
+  TK.canWork = TK.canWorkRole;   // narrowed per list for Staff in tkRender (e.g. Front desk sees Room Turns read-only)
   TK.canSetup = isExecutive() || role === "admin" || role === "editor";
   TK.openId = null;
   TK.search = "";
@@ -333,6 +334,8 @@ function tkShell() {
 }
 
 function tkRender() {
+  var job = myStaffJob(), cur = tkCurrentList();
+  TK.canWork = TK.canWorkRole && (!job || !cur || STAFF_WORK_KINDS[job].indexOf(cur.kind) !== -1);
   tkRenderHead();
   var body = TK.el.querySelector(".tk-body");
   if (TK.searchResults) { body.innerHTML = tkSearchHtml(); return; }

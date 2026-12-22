@@ -75,7 +75,7 @@ function hkOpen(el, mode, codes, code, section) {
   HK.el = el;
   HK.mode = mode;
   HK.codes = codes;
-  HK.canWork = isExecutive() || role === "admin" || role === "editor" || role === "staff";
+  HK.canWork = isExecutive() || role === "admin" || role === "editor" || (role === "staff" && myStaffJob() !== "front_desk");
   HK.canTypes = isExecutive() || role === "admin" || role === "editor";
   if (HK.code !== code) { HK.date = null; HK.adding = false; HK.editId = null; }
   HK.code = code;
@@ -815,11 +815,11 @@ async function hkReportProblem(c) {
   var room = hkRoom(c.room_id);
   var text = prompt("What's the problem in " + room.name + "? It goes straight onto maintenance's Work Orders list.", "");
   if (!text || !text.trim()) return;
-  var list = await sb.from("task_lists").select("id").eq("property_code", HK.code).eq("kind", "work_orders").eq("archived", false).order("sort_order").limit(1);
-  if (list.error || !list.data.length) { hkFail("Couldn't find this building's Work Orders list", list.error || "There isn't one yet."); return; }
-  var res = await sb.from("tasks").insert({ property_code: HK.code, list_id: list.data[0].id, room: room.name, title: text.trim() });
+  // Through the database, so housekeepers can send one in without being
+  // able to read the Work Orders list (supabase/fixes/2026-12-22-b-staff-job-rules.sql).
+  var res = await sb.rpc("report_room_problem", { p_code: HK.code, p_room: room.name, p_title: text.trim() });
   if (res.error) { hkFail("Couldn't log the work order", res.error); return; }
-  alert("Work order logged for " + room.name + ": “" + text.trim() + "”.");
+  alert("Sent ✓ Work order logged for " + room.name + ": “" + text.trim() + "”. Maintenance will see it on their list.");
 }
 
 // ── My rooms (Staff screen) ──────────────────────────────────────────────────

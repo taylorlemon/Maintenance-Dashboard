@@ -84,6 +84,19 @@ function today0() {
   var d = new Date(); d.setHours(0,0,0,0); return d;
 }
 
+// A Staff login's job: "maintenance", "front_desk" or "housekeeping" (no job
+// set counts as housekeeping, the safest). Not Staff: null. The database
+// enforces the same rules (supabase/fixes/2026-12-22-b-staff-job-rules.sql);
+// the page only hides what it would refuse anyway.
+function myStaffJob() {
+  if (!currentProfile || currentProfile.role !== "staff") return null;
+  return currentProfile.job || "housekeeping";
+}
+
+// The task lists a Staff login sees, and the ones it can change.
+var STAFF_SEE_KINDS  = { maintenance: ["work_orders", "pm", "room_turns"], front_desk: ["work_orders", "room_turns"], housekeeping: [] };
+var STAFF_WORK_KINDS = { maintenance: ["work_orders", "pm", "room_turns"], front_desk: ["work_orders"],               housekeeping: [] };
+
 // A due date like "2026-12-22" -> that calendar day at local midnight.
 // Never use new Date("2026-12-22") for these: it reads the date as midnight
 // in London, which is the evening before in Utah and Nevada, so items due

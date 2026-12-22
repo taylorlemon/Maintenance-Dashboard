@@ -83,7 +83,17 @@ function rmShowSection(section) {
 function staffView() {
   var v = null;
   try { v = localStorage.getItem("staffView"); } catch (e) {}
-  return v === "rooms" || v === "housekeeping" ? v : "lists";
+  var allowed = staffViewsAllowed();
+  return allowed.indexOf(v) !== -1 ? v : allowed[0];
+}
+
+// Which switches each Staff job gets; the first is where they start.
+// Housekeeping: no task lists. Front desk: no housekeeping.
+function staffViewsAllowed() {
+  var job = myStaffJob();
+  if (job === "housekeeping") return ["housekeeping", "rooms"];
+  if (job === "front_desk") return ["lists", "rooms"];
+  return ["lists", "rooms", "housekeeping"];
 }
 
 function setStaffView(view) {
@@ -93,8 +103,10 @@ function setStaffView(view) {
 
 function showStaffView() {
   var view = staffView();
+  var allowed = staffViewsAllowed();
   document.querySelectorAll("#staffSwitch [data-staff-view]").forEach(function(b) {
     b.classList.toggle("active", b.getAttribute("data-staff-view") === view);
+    b.hidden = allowed.indexOf(b.getAttribute("data-staff-view")) === -1;
   });
   document.getElementById("staffTasks").style.display = view === "lists" ? "" : "none";
   document.getElementById("staffRooms").style.display = view === "rooms" ? "" : "none";
@@ -119,6 +131,8 @@ function rmOpen(el, mode, codes, code, section) {
   RM.mode = mode;
   RM.codes = codes;
   RM.canWork = isExecutive() || role === "admin" || role === "editor" || role === "staff";
+  // Among Staff, only the Maintenance job adds or changes equipment.
+  RM.canEquip = RM.canWork && (role !== "staff" || myStaffJob() === "maintenance");
   RM.canTypes = isExecutive() || role === "admin" || role === "editor";
   if (RM.code !== code) { RM.view = "list"; RM.roomId = null; RM.adding = false; }
   if (section) { RM.view = section === "equipment" ? "equipment" : "list"; RM.roomId = null; RM.eqTypeId = null; }
@@ -1044,10 +1058,10 @@ function rmEquipSectionHtml(room, items) {
   var replaced = items.filter(function(i) { return i.replaced_at; }).sort(function(a, b) { return a.replaced_at < b.replaced_at ? 1 : -1; });
   var F = RM.eqForm;
   var html = '<div class="rm-section rm-equip"><div class="rm-section-head"><div class="rm-section-title">Equipment</div>' +
-    (RM.canWork && !F ? '<button type="button" class="tk-tool-btn" data-rm="eq-add">+ Add equipment</button>' : "") + '</div>';
+    (RM.canEquip && !F ? '<button type="button" class="tk-tool-btn" data-rm="eq-add">+ Add equipment</button>' : "") + '</div>';
 
   var missing = rmTemplateMissing(room, inService);
-  if (RM.canWork && missing.length && !F) {
+  if (RM.canEquip && missing.length && !F) {
     html += '<div class="rm-eq-template">A <b>' + escapeHtml(rmTypeName(room.unit_type_id)) + '</b> usually also has: ' + escapeHtml(missing.join(", ")) + '. ' +
       '<button type="button" class="tk-tool-btn" data-rm="eq-template">Add ' + (missing.length === 1 ? "it" : "them") + '</button> ' +
       '<span class="tk-muted">Install years can be filled in afterwards.</span></div>';
@@ -1065,7 +1079,7 @@ function rmEquipSectionHtml(room, items) {
         '<div>' + rmYearCell(i) + '</div>' +
         '<div>' + rmAgeCell(i) + '</div>' +
         '<div class="rm-eq-details">' + rmEqDetails(i) + '</div>' +
-        '<div class="rm-eq-actions">' + (RM.canWork && !F
+        '<div class="rm-eq-actions">' + (RM.canEquip && !F
           ? '<button type="button" class="link-btn" data-rm="eq-edit" data-id="' + i.id + '">Edit</button>' +
             '<button type="button" class="link-btn" data-rm="eq-replace" data-id="' + i.id + '">Replace</button>'
           : "") + '</div>' +

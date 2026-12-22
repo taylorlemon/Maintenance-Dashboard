@@ -145,13 +145,11 @@ public page and `my.stoneanchor.app` for the dashboard.
 
 ### Smaller known issues (fix along the way)
 
-- **Staff logins need a job (Maintenance / Front desk / Housekeeping)** —
-  high priority. Since 2026-12-03 the 6 AM work-order email skips every Staff
-  login, so maintenance directors on Staff logins no longer get it, and
-  housekeepers can still browse work orders in the app. Details: findings
-  20–21 in `docs/SECURITY-AUDIT.md`.
-- **Unpause the TEST copy** (StoneAnchor Test) in the Supabase dashboard, so
-  database changes can be tried there before live (finding 22).
+- ✅ **Staff jobs** (done 2026-12-22, build plan step 1c): every Staff login
+  has a job, which decides what it sees and whether it gets the 6 AM email.
+  Findings 20–22 in `docs/SECURITY-AUDIT.md`. The 6 AM email is still switched
+  off for CP, VCH and VDR (Admin → Facilities), so their maintenance leads
+  get it only once those are switched on.
 - **Executive login on Lionel Partners:** Taylor's Executive login
   is also an Admin of Lionel Partners, so Taylor gets two
   copies of each Admin email (one per login). Harmless; tidy up if it's annoying.

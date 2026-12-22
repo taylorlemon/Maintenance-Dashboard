@@ -5,9 +5,10 @@
 // building is checked once a day, on the first run at or after 6am in its own
 // time zone (later runs before noon only retry if the sending failed). For each one
 // it lists the open work orders, PM and room turns that are urgent, overdue or
-// due today, and sends that list to the company's Admins and the Editors given
-// the building. NEVER to Staff logins: Staff includes housekeepers, who must
-// not get maintenance emails (changed 2026-12-03). Nothing
+// due today, and sends that list to the company's Admins, the Editors given
+// the building, and Staff given the building whose job is Maintenance
+// (2026-12-22). NEVER to other Staff: housekeepers and front desk must not get
+// maintenance emails (2026-12-03). Nothing
 // is assigned to anyone, so everyone on the building gets the same email.
 // Buildings with nothing urgent, overdue or due today get no email, and the
 // task_digest_sends table makes sure no building gets two on the same day.
@@ -167,22 +168,24 @@ Deno.serve(async (req) => {
         if (!isTest) await sb.from("task_digest_sends").delete().eq("property_code", p.code).eq("day", today);
       };
 
-      // Who gets it: the company's Admins, and the Editors given this building.
-      // NEVER Staff (techs, front desk, housekeepers) and never Viewers — Staff
-      // includes housekeepers, who must not get maintenance emails (2026-12-03).
+      // Who gets it: the company's Admins, the Editors given this building, and
+      // Staff given this building whose job is Maintenance (2026-12-22).
+      // NEVER other Staff (front desk, housekeepers, or no job set) and never
+      // Viewers: housekeepers must not get maintenance emails (2026-12-03).
       const { data: admins, error: adErr } = await sb.from("profiles")
         .select("email").eq("company_id", p.company_id).eq("role", "admin");
       if (adErr) { results.push(`${p.code}: failed to read the Admins: ${adErr.message}`); await release(); continue; }
       const { data: assigned, error: aErr } = await sb.from("profile_properties")
-        .select("profiles!inner(email, role, company_id)").eq("property_code", p.code);
+        .select("profiles!inner(email, role, job, company_id)").eq("property_code", p.code);
       if (aErr) { results.push(`${p.code}: failed to read the Editors: ${aErr.message}`); await release(); continue; }
       // deno-lint-ignore no-explicit-any
       const editors = (assigned ?? []).map((a: any) => a.profiles)
-        .filter((pr: { email: string; role: string; company_id: string }) => pr && pr.role === "editor" && pr.email && pr.company_id === p.company_id)
+        .filter((pr: { email: string; role: string; job: string | null; company_id: string }) => pr && pr.email && pr.company_id === p.company_id &&
+          (pr.role === "editor" || (pr.role === "staff" && pr.job === "maintenance")))
         .map((pr: { email: string }) => pr.email);
       let to = [...new Set([...(admins ?? []).map((a: { email: string }) => a.email).filter(Boolean), ...editors])];
       if (body.onlyTo) to = to.filter((e: string) => e.toLowerCase() === body.onlyTo!.toLowerCase());
-      if (!to.length) { results.push(`${p.code}: no Admins or Editors${body.onlyTo ? " matching onlyTo" : ""}, no email`); continue; }
+      if (!to.length) { results.push(`${p.code}: no Admins, Editors or Maintenance staff${body.onlyTo ? " matching onlyTo" : ""}, no email`); continue; }
 
       const { data: lists, error: lErr } = await sb.from("task_lists").select("id, name, kind, sort_order")
         .eq("property_code", p.code).eq("archived", false).in("kind", STAFF_KINDS);

@@ -20,13 +20,14 @@ go to Admins only. That was correct and is unchanged.
 | # | Finding | Status |
 |---|---|---|
 | 19 | **The 6 AM work-order email went to every Staff login**, housekeepers included. | ✅ Fixed 2026-12-03 (`d968088`, deployed): it now goes to the company's Admins and the Editors given that building, **never Staff or Viewers**. A practice run listed only Admin addresses. |
-| 20 | **Side effect of #19: maintenance directors on Staff logins no longer get the email.** This affects the maintenance staff at VDR, VCH and CP. The Staff licence can't tell a tech from a housekeeper, so the fix had to drop them all. | ⚠️ **Open, high priority.** Recommended fix: give each Staff login a **job** (Maintenance / Front desk / Housekeeping) in Admin → Users. Only Maintenance gets the email. |
-| 21 | **Housekeepers can browse Work Orders, PM and Room Turns in the app.** The database rule (`can_read_list` + `staff_list_kinds()` in `supabase/tasks/01-tasks.sql`) lets every Staff login read those three lists for their buildings, i.e. the same information the email showed. | ⚠️ Open, Taylor to decide. The same job setting as #20 would let the database show housekeepers only Housekeeping (they could still log a problem as a work order). |
-| 22 | **The TEST copy (StoneAnchor Test) is paused** by Supabase for inactivity, so database changes can't be tried there first. The 2026-12-03 schedule-days change was instead tested on live inside a rolled-back session. | Open, low. Taylor: unpause it in the Supabase dashboard before the next database change. |
+| 20 | **Side effect of #19: maintenance directors on Staff logins no longer get the email.** This affects the maintenance staff at VDR, VCH and CP. The Staff licence can't tell a tech from a housekeeper, so the fix had to drop them all. | ✅ Fixed 2026-12-22: each Staff login has a **job** (Maintenance / Front desk / Housekeeping), set in Admin → Users; all 19 live Staff logins have one. Staff with the Maintenance job get the email again (when the building's daily-email switch is on). Practice run on live listed only Admins, Editors and Maintenance staff. |
+| 21 | **Housekeepers can browse Work Orders, PM and Room Turns in the app.** The database rule (`can_read_list` + `staff_list_kinds()` in `supabase/tasks/01-tasks.sql`) lets every Staff login read those three lists for their buildings, i.e. the same information the email showed. | ✅ Fixed 2026-12-22 (`fixes/2026-12-22-b-staff-job-rules.sql`): Housekeeping sees no task lists ("Report a problem" still sends a work order in, through `report_room_problem`); Front desk sees Work Orders and Room Turns (works Work Orders only), no PM or housekeeping; among Staff only Maintenance edits equipment. Checked as real VCH logins on live in a rolled-back session, plus check-walls 567/567 and check-rooms-housekeeping 942/942 on TEST. Undo: `fixes/2026-12-22-c-undo-staff-job-rules.sql`. |
+| 22 | **The TEST copy (StoneAnchor Test) is paused** by Supabase for inactivity, so database changes can't be tried there first. The 2026-12-03 schedule-days change was instead tested on live inside a rolled-back session. | ✅ Unpaused 2026-12-22. It was missing the 2026-12-11 daily-email switch; now added. |
 
 **Rule for future emails and notifications:** never send maintenance or
 office information to Staff logins unless Taylor says so explicitly. Staff
-includes housekeepers.
+includes housekeepers. The one exception (2026-12-22): Staff whose job is
+Maintenance get the 6 AM work-order email.
 
 ## Second audit — 2026-11-27 (security and "can it go down?")
 
