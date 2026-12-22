@@ -559,6 +559,11 @@ var adminUsersData = null;
 var adminUserBuilding = null;   // a building code, "all" or "none"
 var ADMIN_ROLE_ORDER = ["admin", "editor", "staff", "viewer"];
 var ADMIN_ROLE_GROUP = { admin: "Admins", editor: "Editors", staff: "Staff", viewer: "Viewers" };
+var ADMIN_STAFF_JOBS = [
+  { value: "maintenance",  label: "Maintenance" },
+  { value: "front_desk",   label: "Front desk" },
+  { value: "housekeeping", label: "Housekeeping" }
+];
 
 function adminUserSortName(p) { return (p.full_name || p.email || "").toLowerCase(); }
 
@@ -605,8 +610,10 @@ function renderAdminUsers() {
     if (p.role !== lastRole) {
       lastRole = p.role;
       var n = shown.filter(function(q) { return q.role === p.role; }).length;
+      var noJob = p.role === "staff" ? shown.filter(function(q) { return q.role === "staff" && !q.job; }).length : 0;
       html.push('<tr class="admin-group-row"><td colspan="6">' + escapeHtml(ADMIN_ROLE_GROUP[p.role] || p.role || "No role") +
-        ' <span class="admin-group-count">(' + n + ')</span></td></tr>');
+        ' <span class="admin-group-count">(' + n + ')</span>' +
+        (noJob ? ' <span class="admin-name-missing" style="display:inline">· ' + noJob + ' need' + (noJob === 1 ? 's' : '') + ' a job</span>' : '') + '</td></tr>');
     }
     html.push(adminUserRowHtml(p, byProfile));
   });
@@ -632,13 +639,21 @@ function adminUserRowHtml(p, byProfile) {
     var label = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer', staff: 'Staff' }[r];
     return '<option value="' + r + '"' + (p.role === r ? ' selected' : '') + '>' + label + '</option>';
   }).join("");
+  // Staff logins also need a job; it decides what they see and who gets the
+  // 6 AM work-order email.
+  var jobOptions = '<option value=""' + (p.job ? '' : ' selected') + '>Pick a job…</option>' +
+    ADMIN_STAFF_JOBS.map(function(j) {
+      return '<option value="' + j.value + '"' + (p.job === j.value ? ' selected' : '') + '>' + j.label + '</option>';
+    }).join("");
+  var jobSelect = '<select class="admin-job-select" title="Staff job"' + dis + (p.role === 'staff' ? '' : ' hidden') + '>' + jobOptions + '</select>' +
+    (p.role === 'staff' && !p.job ? '<div class="admin-name-missing admin-job-missing">No job yet</div>' : '');
   var note = isMe ? ' <span style="color:var(--text-muted)">(you)</span>' : (p.is_executive ? ' <span style="color:var(--text-muted)">(Executive)</span>' : '');
   return '<tr data-id="' + escapeHtml(p.id) + '" data-email="' + escapeHtml(p.email) + '">' +
     '<td><input class="config-input admin-name-input" value="' + escapeHtml(p.full_name || "") + '" placeholder="Add their name" maxlength="80"' + dis + ' />' +
       (p.full_name ? "" : '<div class="admin-name-missing">No name yet</div>') + '</td>' +
     '<td>' + escapeHtml(p.email) + note + '</td>' +
     '<td><div style="display:flex;flex-direction:column;gap:4px;">' + (facilityChecks || '<span style="color:var(--text-muted)">No facilities yet</span>') + '</div></td>' +
-    '<td><select class="admin-role-select"' + dis + '>' + roleOptions + '</select></td>' +
+    '<td><div style="display:flex;flex-direction:column;gap:4px;"><select class="admin-role-select"' + dis + '>' + roleOptions + '</select>' + jobSelect + '</div></td>' +
     '<td>' + (locked ? '' : '<button type="button" class="admin-save-btn">Save</button>') + '</td>' +
     '<td>' + (locked || isMe ? '' : '<button type="button" class="admin-save-btn user-remove-btn" style="color:var(--danger);border-color:var(--danger);">Remove</button>') + '</td>' +
     '</tr>';
@@ -651,17 +666,27 @@ function wireAdminUserRows(body) {
   body.querySelectorAll(".user-remove-btn").forEach(function(btn) {
     btn.addEventListener("click", function() { removeUser(btn); });
   });
+  // The Job menu shows only while the role is Staff.
+  body.querySelectorAll(".admin-role-select").forEach(function(sel) {
+    sel.addEventListener("change", function() {
+      var job = sel.closest("tr").querySelector(".admin-job-select");
+      if (job) job.hidden = sel.value !== "staff";
+    });
+  });
 }
 
 async function saveAdminUser(btn) {
   var row = btn.closest("tr");
   var id = row.getAttribute("data-id");
   var role = row.querySelector(".admin-role-select").value;
+  var jobSel = row.querySelector(".admin-job-select");
+  var job = role === "staff" && jobSel ? (jobSel.value || null) : null;
+  if (role === "staff" && !job) { alert("Pick a job for this Staff login first: Maintenance, Front desk or Housekeeping."); if (jobSel) jobSel.focus(); return; }
   var fullName = row.querySelector(".admin-name-input").value.trim();
   var codes = Array.prototype.slice.call(row.querySelectorAll(".admin-facility-check:checked")).map(function(c) { return c.value; });
   btn.textContent = "Saving…"; btn.disabled = true; btn.classList.remove("saved");
 
-  var roleRes = await sb.from("profiles").update({ role: role, full_name: fullName || null }).eq("id", id);
+  var roleRes = await sb.from("profiles").update({ role: role, job: job, full_name: fullName || null }).eq("id", id);
   if (roleRes.error) { alert("Failed to save: " + roleRes.error.message); btn.textContent = "Save"; btn.disabled = false; return; }
 
   var delRes = await sb.from("profile_properties").delete().eq("profile_id", id);
@@ -675,7 +700,9 @@ async function saveAdminUser(btn) {
   // Keep the remembered list in step, so switching buildings shows the change
   // (the row stays put until then, so it doesn't jump away mid-edit).
   if (adminUsersData) {
-    adminUsersData.profiles.forEach(function(p) { if (p.id === id) { p.role = role; p.full_name = fullName || null; } });
+    adminUsersData.profiles.forEach(function(p) { if (p.id === id) { p.role = role; p.job = job; p.full_name = fullName || null; } });
+    var missing = row.querySelector(".admin-job-missing");
+    if (missing && job) missing.remove();
     adminUsersData.byProfile[id] = codes;
     adminUserBuildingMenu(adminUsersData.profiles, adminUsersData.byProfile);
   }
