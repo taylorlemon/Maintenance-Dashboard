@@ -42,6 +42,8 @@ const JOB_NAMES: Record<string, string> = {
   "compliance-daily-email": "the Monday compliance email",
   "contract-expiration-alerts": "the contract expiration alerts",
   "job-watch": "this job watcher",
+  "offsite-backup-files": "the hourly off-site file backup",
+  "offsite-backup-data": "the nightly off-site data backup",
 };
 
 type Problem = { id: number; happened_at: string; job_name: string; kind: string; detail: string };
