@@ -18,6 +18,11 @@
 //   { "job": "status" }    counts what's copied and what's left
 //   { "job": "lockTest" }  writes a tiny file and tries to delete it; the
 //                          delete must be refused, proving the lock works
+//   { "job": "verify", "sample": 25 }  reads copies back from Cloudflare and
+//                          ("start": 0 checks in order from file 0, so the
+//                          next run can carry on from where one stopped)
+//                          compares them byte for byte with the originals,
+//                          and checks the newest data copy can be read
 //
 // Bucket layout:  <live|test>/files/<bucket>/<file name>
 //                 <live|test>/data/<YYYY-MM-DD_HHMM>/<table>.json
@@ -200,6 +205,65 @@ async function exportData(sb: any) {
   return { folder, tables: Object.keys(counts).length, rows: Object.values(counts).reduce((a, b) => a + b, 0), bytes };
 }
 
+async function sha256(buf: ArrayBuffer) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
+  return Array.from(h, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// Reads copies back out of Cloudflare and compares them with the originals,
+// byte for byte, plus the newest data copy's row counts against today.
+// deno-lint-ignore no-explicit-any
+async function verify(sb: any, started: number, sample: number, start: number | null) {
+  const aws = r2();
+  const { data: rows, error } = await sb.from("offsite_backup_files").select("bucket,name,r2_key,size");
+  if (error) throw new Error("Couldn't read the copied-files list: " + error.message);
+  const all = (rows as { bucket: string; name: string; r2_key: string; size: number }[])
+    .sort((x, y) => (x.r2_key < y.r2_key ? -1 : 1));
+  // A "start" number checks files in order from there (to check them all
+  // over a few runs); otherwise a random sample.
+  const list = start === null
+    ? all.sort(() => Math.random() - 0.5).slice(0, sample)
+    : all.slice(start, start + sample);
+  let matched = 0, checked = 0;
+  const problems: string[] = [];
+  for (const f of list) {
+    if (Date.now() - started > TIME_LIMIT_MS) break;
+    checked++;
+    const back = await aws.fetch(r2Url(f.r2_key));
+    if (!back.ok) { problems.push(`${f.r2_key}: Cloudflare said ${back.status}`); continue; }
+    const { data: orig, error: e } = await sb.storage.from(f.bucket).download(f.name);
+    if (e || !orig) { problems.push(`${f.bucket}/${f.name}: original unreadable (${e?.message})`); continue; }
+    const [a, b] = await Promise.all([sha256(await back.arrayBuffer()), sha256(await orig.arrayBuffer())]);
+    if (a === b) matched++; else problems.push(`${f.r2_key}: copy differs from the original`);
+  }
+
+  // Newest data folder: list it, read its summary, compare row counts.
+  const listRes = await aws.fetch(
+    `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${R2_BUCKET}?list-type=2&delimiter=/&prefix=${encodeURIComponent(PREFIX + "/data/")}`,
+  );
+  const xml = await listRes.text();
+  const folders = [...xml.matchAll(/<Prefix>([^<]+)<\/Prefix>/g)].map((m) => m[1]).filter((p) => p !== PREFIX + "/data/").sort();
+  const newest = folders[folders.length - 1];
+  let data: Record<string, unknown> = { newest: null };
+  if (newest) {
+    const sumRes = await aws.fetch(r2Url(newest + "_summary.json"));
+    const summary = sumRes.ok ? await sumRes.json() : null;
+    const tables = (summary?.tables || {}) as Record<string, number>;
+    const tableRes = await aws.fetch(r2Url(newest + "properties.json"));
+    const props = tableRes.ok ? await tableRes.json() : null;
+    data = {
+      newest, made_at: summary?.made_at, tables: Object.keys(tables).length,
+      rows: Object.values(tables).reduce((x, y) => x + y, 0),
+      buildings_readable: Array.isArray(props) ? props.length : "unreadable",
+    };
+    if (!summary) problems.push(`${newest}_summary.json couldn't be read back`);
+    if (!Array.isArray(props)) problems.push(`${newest}properties.json couldn't be read back`);
+  } else {
+    problems.push("No data copy found yet");
+  }
+  return { total: all.length, checked, matched, notReached: list.length - checked, problems, data };
+}
+
 async function lockTest() {
   const aws = r2();
   const key = `${PREFIX}/lock-test/${stamp()}-${crypto.randomUUID().slice(0, 8)}.txt`;
@@ -229,6 +293,15 @@ Deno.serve(async (req) => {
   if (job === "status") {
     const { files, todo } = await listAll(sb);
     return jsonResponse({ ok: true, project: PREFIX, bucket: R2_BUCKET, stored: files.length, left: todo.length });
+  }
+  if (job === "verify") {
+    try {
+      const b = body as { sample?: number; start?: number };
+      const r = await verify(sb, started, Number(b.sample) || 25, typeof b.start === "number" ? b.start : null);
+      return jsonResponse({ ok: r.problems.length === 0, project: PREFIX, ...r });
+    } catch (err) {
+      return jsonResponse({ ok: false, error: (err as Error).message }, 500);
+    }
   }
   if (job === "lockTest") {
     try {

@@ -44,6 +44,7 @@ const JOB_NAMES: Record<string, string> = {
   "job-watch": "this job watcher",
   "offsite-backup-files": "the hourly off-site file backup",
   "offsite-backup-data": "the nightly off-site data backup",
+  "offsite-backup-verify": "the weekly off-site backup check",
 };
 
 type Problem = { id: number; happened_at: string; job_name: string; kind: string; detail: string };
