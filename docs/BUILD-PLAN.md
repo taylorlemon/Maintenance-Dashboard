@@ -444,6 +444,22 @@ That matches the rule that setting up a company and routine work never need AI.
 
 ### Phase 1: read only, Taylor only (starts after step 1a)
 
+**Changed 2026-12-23 (Taylor's decisions):** phase 1 is a **chat**, not one
+rundown button. Taylor asks anything about StoneAnchor, typed or spoken, and
+"Give me a rundown" is one suggested question. Steps A and B below are built
+together. Also decided:
+- Claire **can read notes and details** (work orders, rooms, expenses and so
+  on; Taylor: "there are virtually no names in there"), plus budgets, projects
+  and every expense line. Photos and files stay out; only their count is sent.
+- She remembers only the current conversation. Closing the chat wipes it, and
+  no question or answer text is stored. Only a usage row is kept (tokens and
+  number of lookups).
+- Claude Haiku 5.5, a $5-a-month spending limit set in the Anthropic Console,
+  and a daily limit of 150 questions (in `assistant_access`).
+- Built as `supabase/functions/claire` (lookups run under Taylor's own
+  sign-in), `js/claire.js`, and `supabase/fixes/2026-12-23-c-claire-access.sql`.
+  Walls are checked by `supabase/test-data/check-claire.mjs`.
+
 **Step A, one-tap rundown.**
 - One large button: "Give me the rundown." No talking needed, so it works in the car.
 - Covers Cove Point, Cottonwood Heights, Draper and the Lakes, one at a time, in
