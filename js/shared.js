@@ -614,6 +614,7 @@ async function onAuthed() {
   if (isExecutive()) activeCompany = COMPANIES.some(function(c) { return c.id === savedCompany; }) ? savedCompany : null;
   await loadProperties();
   showCompanyName();
+  if (typeof claireInit === "function") claireInit(); // shows "Ask Claire" only if switched on
   // Techs and front desk: their own screen, none of the dashboards.
   if (currentProfile.role === "staff") { showStaffApp(); return; }
   populatePropertySelects();

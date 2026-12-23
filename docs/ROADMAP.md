@@ -52,8 +52,9 @@ Partners buildings plus Barton Creek, which belongs to Appian).
 9. Readiness view
 
 Side project, running alongside: **"Claire,"** an executive assistant on
-Taylor's Lionel Admin login only. Phase 1, a read-only spoken rundown, starts
-once the due-date fix in step 1 is tested.
+Taylor's Lionel Admin login only. Phase 1 (built 2026-12-23 on branch
+`claire-chat`): an "Ask Claire" chat that reads, never changes, typed or
+spoken, answers read aloud; "Give me a rundown" is one suggested question.
 
 The "Smaller known issues" below still apply. Staff jobs and unpausing the Test
 copy are now part of steps 1 and 2.
