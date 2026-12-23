@@ -28,6 +28,7 @@ function claireOpen() {
   CL.open = true;
   p.style.display = "flex";
   document.getElementById("claireSpeakToggle").checked = CL.speakOn;
+  claireFillVoiceMenu();
   claireRender();
   setTimeout(function() { document.getElementById("claireInput").focus(); }, 50);
 }
@@ -157,17 +158,69 @@ function claireSetBusy(on) {
 
 // ── Reading aloud ──────────────────────────────────────────────────────────
 
+// Browsers come with very different voices. The natural-sounding ones have
+// tell-tale names: Edge's "… Online (Natural)" voices (Ava, Andrew, Emma…),
+// Apple's "Enhanced" / "Premium" voices, and Google's own. The old Windows
+// desktop voices (David, Zira, Mark) are the robotic ones, so they rank last.
+function claireVoiceScore(v) {
+  var n = v.name, score = 0;
+  if (!/^en/i.test(v.lang)) return -100;
+  if (/Natural|Neural/i.test(n)) score += 10;
+  if (/Premium/i.test(n)) score += 9;
+  if (/Enhanced/i.test(n)) score += 8;
+  if (/Online/i.test(n)) score += 4;
+  if (/^Google/i.test(n)) score += 3;
+  if (/Ava|Emma|Jenny|Aria|Andrew|Brian|Samantha|Zoe|Evan/i.test(n)) score += 2;
+  if (/en-US/i.test(v.lang)) score += 1;
+  if (/David|Zira|Mark|Hazel|George|Desktop|eSpeak|Fred|Albert|Bad News|Bells|Boing|Bubbles|Cellos|Jester|Organ|Trinoids|Whisper|Zarvox|Wobble|Bahh/i.test(n)) score -= 8;
+  return score;
+}
+
+function claireVoices() {
+  if (!("speechSynthesis" in window)) return [];
+  return window.speechSynthesis.getVoices()
+    .filter(function(v) { return /^en/i.test(v.lang); })
+    .sort(function(a, b) { return claireVoiceScore(b) - claireVoiceScore(a) || a.name.localeCompare(b.name); });
+}
+
+function claireChosenVoice() {
+  var list = claireVoices();
+  var saved = "";
+  try { saved = localStorage.getItem("claire.voice") || ""; } catch (e) {}
+  return list.find(function(v) { return v.name === saved; }) || list[0] || null;
+}
+
+// The voice menu under the question box.
+function claireFillVoiceMenu() {
+  var sel = document.getElementById("claireVoiceSelect");
+  if (!sel) return;
+  var list = claireVoices();
+  var chosen = claireChosenVoice();
+  sel.innerHTML = list.map(function(v) {
+    var label = v.name.replace(/^Microsoft /, "").replace(/ - English \(.*\)$/, "").replace(/Online \(Natural\)/, "(natural)");
+    return '<option value="' + escapeHtml(v.name) + '"' + (chosen && v.name === chosen.name ? " selected" : "") + ">" + escapeHtml(label) + "</option>";
+  }).join("");
+  sel.parentNode.style.display = list.length > 1 ? "" : "none";
+}
+
+// Reads sentence by sentence: more natural pauses, and Chrome no longer
+// stops partway through long answers (it cuts off one long utterance).
 function claireSpeak(text) {
-  if (!("speechSynthesis" in window)) return;
+  if (!("speechSynthesis" in window) || !text) return;
   claireStopSpeaking();
-  var plain = text.replace(/\*\*/g, "").replace(/^\s*[-•*]\s+/gm, "").replace(/\n+/g, ". ").replace(/\.\s*\./g, ".");
-  var u = new SpeechSynthesisUtterance(plain);
-  u.rate = 1.05;
-  var voices = window.speechSynthesis.getVoices();
-  var pick = voices.find(function(v) { return /en-US/i.test(v.lang) && /Samantha|Aria|Jenny|Google US English|Female/i.test(v.name); }) ||
-             voices.find(function(v) { return /^en/i.test(v.lang); });
-  if (pick) u.voice = pick;
-  window.speechSynthesis.speak(u);
+  var plain = text.replace(/\*\*/g, "").replace(/^\s*(?:[-•*]|\d+\.)\s+/gm, "").replace(/\s*\n+\s*/g, ". ").replace(/\.\s*\./g, ".").replace(/\s*\(([^)]*)\)/g, ", $1,").replace(/\s+,/g, ",").replace(/,([.!?])/g, "$1");
+  // Split only at a full stop followed by a space, so "$6.50" stays whole.
+  var parts = plain.split(/(?<=[.!?])\s+/);
+  var voice = claireChosenVoice();
+  parts.forEach(function(p) {
+    p = p.trim();
+    if (!p) return;
+    var u = new SpeechSynthesisUtterance(p);
+    if (voice) { u.voice = voice; u.lang = voice.lang; }
+    u.rate = 1;
+    u.pitch = 1;
+    window.speechSynthesis.speak(u);
+  });
 }
 
 function claireStopSpeaking() {
@@ -238,5 +291,15 @@ document.addEventListener("DOMContentLoaded", function() {
   if (window.SpeechRecognition || window.webkitSpeechRecognition) mic.addEventListener("click", claireMic);
   else mic.style.display = "none";
   document.addEventListener("keydown", function(e) { if (e.key === "Escape" && CL.open) claireClose(); });
-  if ("speechSynthesis" in window) window.speechSynthesis.getVoices(); // loads the voice list early
+  if ("speechSynthesis" in window) {
+    // The voice list arrives a moment after the page loads.
+    claireFillVoiceMenu();
+    window.speechSynthesis.onvoiceschanged = claireFillVoiceMenu;
+    document.getElementById("claireVoiceSelect").addEventListener("change", function() {
+      try { localStorage.setItem("claire.voice", this.value); } catch (e) {}
+      claireSpeak("Hi, I'm Claire. This is how I'll sound.");
+    });
+  } else {
+    document.getElementById("claireVoiceWrap").style.display = "none";
+  }
 });

@@ -918,7 +918,10 @@
   <form class="claire-form" id="claireForm">
     <textarea id="claireInput" rows="2" placeholder="Ask a question…" aria-label="Your question"></textarea>
     <div class="claire-form-row">
-      <label class="claire-speak"><input type="checkbox" id="claireSpeakToggle" checked> Read answers aloud</label>
+      <span class="claire-speak-wrap">
+        <label class="claire-speak"><input type="checkbox" id="claireSpeakToggle" checked> Read answers aloud</label>
+        <label class="claire-speak" id="claireVoiceWrap">Voice <select id="claireVoiceSelect" aria-label="Claire's voice"></select></label>
+      </span>
       <span>
         <button type="button" class="claire-mic" id="claireMic" title="Speak your question" aria-label="Speak your question">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2Z"/></svg>

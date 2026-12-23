@@ -2540,6 +2540,8 @@
   .claire-form textarea:focus { outline: none; border-color: var(--accent); }
   .claire-form-row { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 10px; }
   .claire-form-row > span { display: flex; gap: 8px; align-items: center; }
+  .claire-speak-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .claire-speak select { font-size: 12px; max-width: 190px; border: 1px solid var(--border); border-radius: 6px; padding: 2px 4px; background: var(--surface); color: var(--text); }
   .claire-speak { font-size: 12px; color: var(--text-dim); display: flex; align-items: center; gap: 5px; cursor: pointer; }
   .claire-mic { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
   .claire-mic svg { width: 18px; height: 18px; fill: var(--text-dim); }
