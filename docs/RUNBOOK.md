@@ -80,6 +80,8 @@ open. All times are Utah time (an hour earlier in winter).
 | Weekly compliance reminder (`compliance-alerts`) | Mondays, ~7am | Emails each Admin, per building, about compliance items overdue or due within 7 days. No email for a building that's all clear | A building shows overdue items on the Compliance tab, but no email arrived on Monday morning |
 | Contract expiration alert (`contract-alerts`) | Every day, ~7am | Emails Admins once about vendor contracts within 30 days of expiring | A contract is near or past its expiration date under Projects & CapEx → Vendors and nobody was emailed |
 | Monthly work order report (`work-order-stats`) | 1st of each month, ~7am | Emails each Admin, per building, last month's summary with an Excel file attached | No report on the 1st |
+| 6 AM work order email (`tasks-digest`) | Checked every hour; each building gets it once, at 6am its own time | Emails a building's Admins, Editors and Maintenance-job Staff its urgent, overdue and due-today items. Only buildings switched on in Admin → Facilities | The building's managers say it didn't arrive |
+| **Job watcher (`job-watch`)** | Every hour, 40 past | Checks every job above actually worked (not just that it was started) and that none has gone quiet. Emails the Executive login only when something failed or is late, plus a short all-clear note every Monday from ~7am | **The Monday all-clear note doesn't arrive.** That means the watcher itself stopped |
 
 **If one seems to have stopped:** tell Claude Code which one and what you
 noticed. It can check the job's last result directly (the database keeps the

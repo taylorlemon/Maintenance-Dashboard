@@ -41,7 +41,7 @@ below as the plan of record. Goal: a new building set up in one working day with
 no code change, running to the same standard as the current five (four Lionel
 Partners buildings plus Barton Creek, which belongs to Appian).
 
-1. Fix what's there: due dates, false "All Clear", Staff jobs, failed-job alert email
+1. ✅ Fix what's there (done 2026-12-22): due dates, false "All Clear", Staff jobs, failed-job alert email (`job-watch`)
 2. Safety net: nightly off-site copy of uploaded files, restore test, two-step logins
 3. Compliance proof and notices: certificates, owners, missing-date and missing-proof notices, ALIC copies owed, inspector packet
 4. Equipment at full capacity: building equipment, PMs linked to equipment, depreciation and replacement forecast
