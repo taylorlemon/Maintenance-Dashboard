@@ -133,6 +133,16 @@ before any change and is tried on StoneAnchor Test first. The outline:
 
 ## Step 2. Safety net for files and accounts
 
+**Backup done 2026-12-23.** The off-site copy is live: every uploaded file
+within the hour, every table nightly, a weekly read-back check, all in a
+Cloudflare bucket locked for 90 days. Tested on Test and live: the lock
+refused a delete, and all 289 live files read back byte for byte identical.
+Restore steps are in `docs/RUNBOOK.md` → "Getting things back from the
+off-site backup". (Correction: the database itself already had Supabase's own
+nightly backups, kept 7 days, on the Pro plan. The new copy adds the files, a
+copy outside Supabase and 90 days of history.) **Still to do:** two-step
+logins and the sign-up check, both Taylor's.
+
 Nightly backups cover the database, but **not** uploaded files: receipts,
 contracts, photos and, from step 3, compliance certificates. This is part B of the
 "never delete files" plan from 2026-11-30; part A is already live.
@@ -546,5 +556,5 @@ and resident care records.
 | Where the 74-type vendor directory is | Step 7 | — |
 | Who is the backup operator | Step 8 | — |
 | Should urgent work orders send a text? | After step 9 | Decide later; work orders need an assigned person first |
-| Claire's monthly spending cap and daily limit | Claire phase 1 | Start small (for example $10 a month) and raise it once real use is known |
+| Claire's monthly spending cap and daily limit | Claire phase 1 | **Decided 2026-12-23: $5 a month**, Haiku 5.5 |
 | Should PM tasks get an assigned person? | Claire phase 3 / urgent texts | Yes, eventually; it unlocks "whose job is this" for both |
