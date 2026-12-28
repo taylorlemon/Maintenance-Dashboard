@@ -2553,3 +2553,13 @@
   .claire-send:hover { background: var(--accent-hover); }
   .claire-send:disabled { opacity: 0.5; cursor: default; }
   @media (max-width: 600px) { .claire-panel { width: 100%; border-left: none; } }
+
+  /* Closed-out year folders under Completed Projects (js/capex.js) */
+  #closedOutFolders { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .closeout-folder { border: 1px solid var(--border); border-radius: 8px; background: var(--surface2); overflow: hidden; }
+  .closeout-folder-head { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; background: none; border: none; cursor: pointer; text-align: left; font: inherit; color: var(--text); }
+  .closeout-folder-head:hover { background: var(--accent-soft); }
+  .closeout-folder-icon { color: var(--accent); width: 12px; }
+  .closeout-folder-name { font-family: 'Barlow Condensed', sans-serif; font-size: 18px; font-weight: 700; }
+  .closeout-folder-meta { margin-left: auto; font-size: 12px; color: var(--text-muted); }
+  .closeout-folder table { margin: 0; }
