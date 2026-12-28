@@ -233,6 +233,26 @@ Year-End Report's PDF tools.
 here first; StoneAnchor tracks dates and alerts. Then copy them to ALIC and tick
 'Copy in ALIC'." Other companies see a general version without ALIC.
 
+**Planned compliance costs** (added 2026-12-23 at Taylor's request). Many
+compliance items are fixed, recurring bills (elevator inspections, backflow
+tests, fire alarm monitoring, license renewals). They are operating costs, not
+CapEx, and today they're invisible. Decided:
+- **A planned cost on each item** (for example "Elevator annual inspection,
+  $850"). Because items repeat, StoneAnchor works out the yearly figure: a $200
+  quarterly test counts as $800 a year.
+- **An actual cost when it's checked off,** filled in with the planned amount so
+  staff only type something if the bill was different. Planned vs. actual is
+  kept per item, so price creep shows.
+- **Totals per building:** planned compliance spend for the year, paid so far,
+  coming due in the next 30, 60 or 90 days, and a list of items with no cost
+  entered (alongside the other notices). Shown on the Compliance tab, in the
+  Year-End Report, and to Claire.
+- **Kept apart from CapEx:** it never counts against CapEx budgets.
+- **Built so any list item can carry a cost,** but switched on for compliance
+  only at first. PMs done by outside vendors (quarterly HVAC, monthly pest
+  control) can be switched on later with no new building work. With the vendor
+  link above, costs can also be totalled per vendor.
+
 **Clean up existing data first.** These problems are already known:
 - VCH and VATL elevator certificates are overdue.
 - VATL has a duplicate state license and a hood suppression item that doesn't repeat.
@@ -244,6 +264,8 @@ here first; StoneAnchor tracks dates and alerts. Then copy them to ALIC and tick
 - any certificate can be found from a phone in under 30 seconds;
 - every required item at all five buildings shows a real status;
 - every Lionel building shows an accurate ALIC-copies-owed count.
+- each building shows its planned compliance spend for the year, and which
+  items still have no cost.
 
 ---
 
