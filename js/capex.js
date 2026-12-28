@@ -404,21 +404,135 @@ function historyToggleHtml(id, prefix) {
 // History — completed projects only, read-only aside from moving back to active.
 // Archived projects (see archivedProjectsForFilter below) are excluded — they still
 // have status "completed" underneath, but they've been set aside into their own list.
+// Closed-out projects (closed_out_year set by "Close out 2026") are excluded too:
+// they sit in their year's folder below the list, and still count everywhere.
 function completedProjectsForFilter() {
   return capexData.projects
-    .filter(function(p) { return p.status === "completed" && !p.archived_at && (capexPropertyFilter === "all" || p.property_code === capexPropertyFilter); })
+    .filter(function(p) { return p.status === "completed" && !p.archived_at && !p.closed_out_year && (capexPropertyFilter === "all" || p.property_code === capexPropertyFilter); })
     .sort(function(a, b) { return new Date(b.completed_at || 0) - new Date(a.completed_at || 0); });
 }
+
+// Closed-out projects grouped by year, newest year first: [{ year, projects }].
+function closedOutFoldersForFilter() {
+  var byYear = {};
+  capexData.projects.forEach(function(p) {
+    if (p.status !== "completed" || p.archived_at || !p.closed_out_year) return;
+    if (capexPropertyFilter !== "all" && p.property_code !== capexPropertyFilter) return;
+    (byYear[p.closed_out_year] = byYear[p.closed_out_year] || []).push(p);
+  });
+  return Object.keys(byYear).map(Number).sort(function(a, b) { return b - a; }).map(function(y) {
+    return { year: y, projects: byYear[y].sort(function(a, b) { return new Date(b.completed_at || 0) - new Date(a.completed_at || 0); }) };
+  });
+}
+
+// The year a completed project belongs to: the year it was finished, or this
+// year if it has no completion date.
+function projectCompletedYear(p) {
+  return p.completed_at ? new Date(p.completed_at).getFullYear() : currentYear();
+}
+
+// Which year the "Close out" button offers: the oldest year that still has
+// completed projects in the list (so in January it offers last year first).
+function closeOutYearOffered() {
+  var list = completedProjectsForFilter();
+  if (!list.length) return null;
+  return Math.min.apply(null, list.map(projectCompletedYear));
+}
+
+var openClosedOutFolders = {}; // year → true while its folder is open
 
 function renderCompletedProjects() {
   var tbody = document.getElementById("completedProjectsBody");
   var list = completedProjectsForFilter();
-  if (list.length === 0) { tbody.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted)">No completed projects yet.</td></tr>'; return; }
+  var isAdmin = currentProfile && currentProfile.role === "admin";
+  renderCloseOutButton(isAdmin);
+  renderClosedOutFolders(isAdmin);
+  if (list.length === 0) {
+    var folders = closedOutFoldersForFilter();
+    tbody.innerHTML = '<tr><td colspan="8" style="color:var(--text-muted)">' +
+      (folders.length ? "No completed projects since the last close-out. Earlier years are in the folders below." : "No completed projects yet.") + '</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(function(p) { return completedProjectRowsHtml(p, isAdmin, false); }).join("");
+}
+
+function renderCloseOutButton(isAdmin) {
+  var btn = document.getElementById("closeOutYearBtn");
+  if (!btn) return;
+  var year = closeOutYearOffered();
+  btn.style.display = isAdmin && year ? "" : "none";
+  if (year) btn.textContent = "Close out " + year;
+}
+
+function renderClosedOutFolders(isAdmin) {
+  var box = document.getElementById("closedOutFolders");
+  if (!box) return;
+  var folders = closedOutFoldersForFilter();
+  box.innerHTML = folders.map(function(f) {
+    var open = !!openClosedOutFolders[f.year];
+    var spent = f.projects.reduce(function(sum, p) { return sum + spentForProject(p.id); }, 0);
+    return '<div class="closeout-folder">' +
+      '<button type="button" class="closeout-folder-head" onclick="toggleClosedOutFolder(' + f.year + ')" aria-expanded="' + open + '">' +
+        '<span class="closeout-folder-icon" aria-hidden="true">' + (open ? "▾" : "▸") + '</span>' +
+        '<span class="closeout-folder-name">' + f.year + ' completed projects</span>' +
+        '<span class="closeout-folder-meta">' + f.projects.length + ' project' + (f.projects.length === 1 ? "" : "s") + ' · $' + spent.toLocaleString() + ' spent</span>' +
+      '</button>' +
+      (open
+        ? '<div style="overflow-x:auto;"><table class="expenses-table mobile-cards"><thead><tr><th>Property</th><th>Type</th><th>Project</th><th style="text-align:right">Budget</th><th style="text-align:right">Spent</th><th>Completed</th><th>Approved</th><th></th></tr></thead><tbody>' +
+          f.projects.map(function(p) { return completedProjectRowsHtml(p, isAdmin, true); }).join("") +
+          '</tbody></table></div>'
+        : "") +
+    '</div>';
+  }).join("");
+}
+
+function toggleClosedOutFolder(year) {
+  openClosedOutFolders[year] = !openClosedOutFolders[year];
+  renderClosedOutFolders(currentProfile && currentProfile.role === "admin");
+}
+
+// Moves every project in the Completed list finished in (or before) the
+// offered year into that year's folder. Nothing else changes: spending keeps
+// counting in the yearly totals and the Year-End Report.
+async function handleCloseOutYear() {
+  if (!currentProfile || currentProfile.role !== "admin") { alert("Only admins can close out a year."); return; }
+  var year = closeOutYearOffered();
+  if (!year) return;
+  var list = completedProjectsForFilter().filter(function(p) { return projectCompletedYear(p) <= year; });
+  if (!list.length) return;
+  var where = capexPropertyFilter === "all"
+    ? "every building"
+    : ((PROPERTIES.find(function(pr) { return pr.code === capexPropertyFilter; }) || {}).name || capexPropertyFilter);
+  var ok = confirm(
+    "Close out " + year + " for " + where + "?\n\n" +
+    list.length + " completed project" + (list.length === 1 ? "" : "s") + " will move into a \"" + year + " completed projects\" folder below the list, so the Completed list starts fresh.\n\n" +
+    "Nothing is deleted or uncounted: their spending still counts in the " + year + " budget totals and the Year-End Report, and you can move any project back."
+  );
+  if (!ok) return;
+  var ids = list.map(function(p) { return p.id; });
+  var res = await sb.from("projects").update({ closed_out_year: year }).in("id", ids);
+  if (res.error) { alert("Failed to close out " + year + ": " + res.error.message); return; }
+  await Promise.all(ids.map(function(id) { return logProjectEvent(id, "status_changed", "Closed out with " + year + " completed projects"); }));
+  openClosedOutFolders[year] = false;
+  await loadProjects();
+}
+
+async function handleReopenClosedOut(id) {
+  if (!currentProfile || currentProfile.role !== "admin") { alert("Only admins can do this."); return; }
+  var p = capexData.projects.find(function(pr) { return pr.id === id; });
+  if (!p) return;
+  if (!confirm('Move "' + p.name + '" out of the ' + p.closed_out_year + ' folder and back into Completed Projects?')) return;
+  var res = await sb.from("projects").update({ closed_out_year: null }).eq("id", id);
+  if (res.error) { alert("Failed to move it back: " + res.error.message); return; }
+  await logProjectEvent(id, "status_changed", "Moved back to Completed Projects from the " + p.closed_out_year + " folder");
+  await loadProjects();
+}
+
+// One completed project's row plus its hidden Receipts and History rows.
+// inFolder: it's in a closed-out year folder (offers "Move back to Completed").
+function completedProjectRowsHtml(p, isAdmin, inFolder) {
   var propName = {};
   PROPERTIES.forEach(function(pr) { propName[pr.code] = pr.name; });
-  var isAdmin = currentProfile && currentProfile.role === "admin";
-
-  tbody.innerHTML = list.map(function(p) {
     var spent = spentForProject(p.id);
     var budget = Number(p.budget) || 0;
     var over = budget > 0 && spent > budget;
@@ -437,8 +551,10 @@ function renderCompletedProjects() {
         '<button type="button" class="table-action-btn" onclick="toggleCompletedReceipts(\'' + p.id + '\')">Receipts</button>' +
         '<button type="button" class="table-action-btn" onclick="toggleCompletedHistory(\'' + p.id + '\')">History</button>' +
         '<button type="button" class="table-action-btn" onclick="downloadAllDocuments(\'' + p.id + '\', this)">Download All</button>' +
-        '<button type="button" class="table-action-btn" onclick="toggleProjectComplete(\'' + p.id + '\', false)">Move Back to Active</button>' +
-        (isAdmin ? '<button type="button" class="table-action-btn" style="color:var(--danger);border-color:var(--danger);" onclick="handleArchiveProject(\'' + p.id + '\')">Archive</button>' : '') +
+        (inFolder
+          ? (isAdmin ? '<button type="button" class="table-action-btn" onclick="handleReopenClosedOut(\'' + p.id + '\')">Move Back to Completed</button>' : '')
+          : '<button type="button" class="table-action-btn" onclick="toggleProjectComplete(\'' + p.id + '\', false)">Move Back to Active</button>' +
+            (isAdmin ? '<button type="button" class="table-action-btn" style="color:var(--danger);border-color:var(--danger);" onclick="handleArchiveProject(\'' + p.id + '\')">Archive (not counted)</button>' : '')) +
       '</td>' +
     '</tr>' +
     '<tr id="completed-receipts-row-' + p.id + '" style="display:none;">' +
@@ -451,7 +567,6 @@ function renderCompletedProjects() {
         '<div id="completed-history-' + p.id + '"></div>' +
       '</td>' +
     '</tr>';
-  }).join("");
 }
 
 function toggleCompletedReceipts(projectId) {
@@ -547,7 +662,8 @@ async function handleArchiveProject(id) {
   if (!p) return;
   var ok = confirm(
     'Archive "' + p.name + '"?\n\n' +
-    "This moves it out of Completed Projects and into Archived, and its expenses will stop counting toward this property's yearly budget total.\n\n" +
+    "Archive is for test or mistaken projects. This moves it into Archived (not counted), and its expenses stop counting toward this property's yearly budget total and the Year-End Report.\n\n" +
+    "To simply clear finished projects off the list at year end, use the Close out button instead — that keeps their spending counted.\n\n" +
     "Nothing is deleted — its expenses, to-dos, and files stay exactly as they are, and you can restore it from the Archived list at any time."
   );
   if (!ok) return;

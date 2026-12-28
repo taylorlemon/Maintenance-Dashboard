@@ -342,7 +342,7 @@
         <div class="chart-range-toggle" id="projViewToggle">
           <button class="range-btn active" data-view="active">Active Projects</button>
           <button class="range-btn" data-view="completed">Completed Projects</button>
-          <button class="range-btn" data-view="archived">Archived</button>
+          <button class="range-btn" data-view="archived">Archived (not counted)</button>
         </div>
       </div>
     </div>
@@ -483,7 +483,10 @@
           <div class="chart-eyebrow">CapEx</div>
           <div class="chart-title">Completed Projects</div>
         </div>
-        <button type="button" class="config-btn" id="exportCompletedBtn" onclick="exportCompletedProjectsCSV(this)">Export to Sheet</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
+          <button type="button" class="config-btn" id="closeOutYearBtn" style="display:none;" onclick="handleCloseOutYear()" title="Move this year's completed projects into a folder; their spending still counts">Close out</button>
+          <button type="button" class="config-btn" id="exportCompletedBtn" onclick="exportCompletedProjectsCSV(this)">Export to Sheet</button>
+        </div>
       </div>
       <div style="overflow-x:auto;">
         <table class="expenses-table mobile-cards" id="completedProjectsTable">
@@ -493,6 +496,8 @@
           <tbody id="completedProjectsBody"><tr><td colspan="8"><div class="skeleton" style="height:12px;"></div></td></tr></tbody>
         </table>
       </div>
+      <!-- Closed-out years ("Close out 2026"), one folder each — still counted everywhere -->
+      <div id="closedOutFolders"></div>
     </div>
 
     <!-- Archived Projects — set aside by an admin; nothing here is deleted, but
@@ -501,13 +506,14 @@
       <div class="capex-panel-header">
         <div class="chart-title-block">
           <div class="chart-eyebrow">CapEx</div>
-          <div class="chart-title">Archived Projects</div>
+          <div class="chart-title">Archived Projects (not counted)</div>
         </div>
       </div>
       <div class="config-note">
-        Nothing here has been deleted — its expenses, to-dos, and files are all still attached, they just no
-        longer count toward the property's yearly budget total. Restore a project to bring it back to
-        Completed Projects.
+        For test or mistaken projects. Nothing here has been deleted — its expenses, to-dos, and files are
+        all still attached — but none of it counts toward the property's yearly budget total or the Year-End
+        Report. To clear finished projects off the list at year end, use Close out on Completed Projects
+        instead. Restore a project to bring it back to Completed Projects.
       </div>
       <div style="overflow-x:auto;">
         <table class="expenses-table mobile-cards" id="archivedProjectsTable">
