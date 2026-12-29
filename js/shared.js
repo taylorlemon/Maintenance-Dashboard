@@ -940,6 +940,16 @@ function csvField(val) {
 
 // Opens a signed (temporary) URL for a private file in Storage — used for both the
 // live approval proof link and "View file" links inside History entries.
+// Whether a stored file is a picture (shown as a thumbnail) or a document
+// (shown as a labelled tile), judged by its name.
+function fileLooksLikeImage(name) {
+  return /\.(jpe?g|png|gif|webp|heic|heif|bmp|avif)$/i.test(name || "");
+}
+function fileTypeLabel(name) {
+  var m = /\.([a-z0-9]{1,5})$/i.exec(name || "");
+  return m ? m[1].toUpperCase() : "FILE";
+}
+
 function viewStoredFile(event, el, bucket) {
   event.preventDefault();
   var path = el.getAttribute("data-path");

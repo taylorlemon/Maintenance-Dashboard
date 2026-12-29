@@ -1133,7 +1133,7 @@ function tkClosePane() {
 async function tkLoadPaneRecords(id) {
   var results = await Promise.all([
     sb.from("task_notes").select("*").eq("task_id", id).order("created_at"),
-    sb.from("task_photos").select("*").eq("task_id", id).order("created_at"),
+    sb.from("task_photos").select("*").eq("task_id", id).order("created_at", { ascending: false }),
     sb.from("task_events").select("*").eq("task_id", id).order("created_at")
   ]);
   if (TK.openId !== id) return;
@@ -1286,15 +1286,26 @@ function tkRenderPane() {
   tkAutoGrow(pane.querySelector(".tk-pane-title"));
 }
 
+// Photos and documents (PDFs) on an item, newest first. Nothing here can be
+// deleted: every file stays on the item for good (the proof trail).
 function tkPhotosHtml(t) {
   var thumbs = TK_PANE.photos.map(function(p) {
-    return '<a href="#" class="tk-photo" data-tk="photo" data-path="' + escapeHtml(p.storage_path) + '" title="' +
+    var image = fileLooksLikeImage(p.file_name);
+    return '<a href="#" class="tk-photo' + (image ? "" : " tk-doc") + '" data-tk="photo" data-path="' + escapeHtml(p.storage_path) + '" title="' +
       escapeHtml(p.file_name + " — " + (p.uploaded_by_name || "") + ", " + tkStamp(p.created_at)) + '">' +
-      (p.url ? '<img src="' + escapeHtml(p.url) + '" alt="' + escapeHtml(p.file_name) + '" />' : '<span>' + escapeHtml(p.file_name) + '</span>') + '</a>';
+      (image && p.url ? '<img src="' + escapeHtml(p.url) + '" alt="' + escapeHtml(p.file_name) + '" />'
+        : '<span class="tk-doc-type">' + escapeHtml(fileTypeLabel(p.file_name)) + '</span><span class="tk-doc-name">' + escapeHtml(p.file_name) + '</span>' +
+          '<span class="tk-doc-date">' + escapeHtml(tkShortDay(p.created_at)) + '</span>') + '</a>';
   }).join("");
-  return '<label class="tk-pane-label">Photos</label><div class="tk-photos">' + thumbs +
-    (TK.canWork ? '<label class="tk-photo tk-photo-add" title="Add a photo">+<input type="file" accept="image/*" data-tk-photo="' + t.id + '" hidden /></label>' : "") +
+  return '<label class="tk-pane-label">Photos &amp; documents</label><div class="tk-photos">' +
+    (TK.canWork ? '<label class="tk-photo tk-photo-add" title="Add photos or PDF documents">+<input type="file" multiple accept="image/*,application/pdf,.pdf" data-tk-photo="' + t.id + '" hidden /></label>' : "") +
+    thumbs +
     (!thumbs && !TK.canWork ? '<span class="tk-muted">None</span>' : "") + '</div>';
+}
+
+function tkShortDay(iso) {
+  var d = new Date(iso);
+  return isNaN(d) ? "" : (d.getMonth() + 1) + "/" + d.getDate() + "/" + String(d.getFullYear()).slice(2);
 }
 
 var TK_EVENT_WORDS = {
@@ -1417,14 +1428,28 @@ async function tkAddNote(form) {
   if (scroll) scroll.scrollTop = scroll.scrollHeight;
 }
 
+var TK_MAX_FILE_MB = 25;
+
 async function tkUploadPhoto(taskId, input) {
-  var file = input.files[0];
-  if (!file) return;
-  var path = taskId + "/" + Date.now() + "-" + safeStorageName(file.name);
-  var up = await sb.storage.from("task-files").upload(path, file);
-  if (up.error) return tkFail("Couldn't upload the photo", up.error);
-  var res = await sb.from("task_photos").insert({ task_id: taskId, storage_path: path, file_name: file.name });
-  if (res.error) return tkFail("The photo uploaded but couldn't be attached", res.error);
+  var files = Array.prototype.slice.call(input.files || []);
+  input.value = "";
+  if (!files.length) return;
+  var tooBig = files.filter(function(f) { return f.size > TK_MAX_FILE_MB * 1024 * 1024; });
+  if (tooBig.length) {
+    alert("These are over " + TK_MAX_FILE_MB + " MB and weren't added:\n" + tooBig.map(function(f) { return f.name; }).join("\n"));
+    files = files.filter(function(f) { return tooBig.indexOf(f) < 0; });
+  }
+  var add = TK.el && TK.el.querySelector(".tk-photo-add");
+  if (add && files.length) add.classList.add("is-busy");
+  for (var i = 0; i < files.length; i++) {
+    var file = files[i];
+    var path = taskId + "/" + Date.now() + "-" + safeStorageName(file.name);
+    var up = await sb.storage.from("task-files").upload(path, file, { contentType: file.type || undefined });
+    if (up.error) { tkFail("Couldn't upload " + file.name, up.error); continue; }
+    var res = await sb.from("task_photos").insert({ task_id: taskId, storage_path: path, file_name: file.name });
+    if (res.error) tkFail(file.name + " uploaded but couldn't be attached", res.error);
+  }
+  if (add) add.classList.remove("is-busy");
   await tkLoadPaneRecords(taskId);
 }
 

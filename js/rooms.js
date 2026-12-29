@@ -671,7 +671,9 @@ function rmRoomHtml() {
           (LT.details ? '<div class="rm-lt-details">' + escapeHtml(LT.details) + '</div>' : "") +
           rmNotesHtml(P.notes[LT.id]) +
           (P.photos.length ? '<div class="rm-photos">' + P.photos.map(function(ph) {
-            return '<a href="' + escapeHtml(ph.url) + '" target="_blank" rel="noopener" title="' + escapeHtml(ph.name) + '"><img src="' + escapeHtml(ph.url) + '" alt="' + escapeHtml(ph.name) + '" loading="lazy" /></a>';
+            return '<a href="' + escapeHtml(ph.url) + '" target="_blank" rel="noopener" title="' + escapeHtml(ph.name) + '">' +
+              (fileLooksLikeImage(ph.name) ? '<img src="' + escapeHtml(ph.url) + '" alt="' + escapeHtml(ph.name) + '" loading="lazy" />'
+                : '<span class="rm-doc">' + escapeHtml(fileTypeLabel(ph.name)) + '</span>') + '</a>';
           }).join("") + '</div>' : "")
         : '<p class="tk-muted">No finished room turn logged for this room yet. Turns come from the Room Turns list.</p>') +
     '</div>' +
