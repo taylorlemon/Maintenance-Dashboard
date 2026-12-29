@@ -2003,6 +2003,8 @@
   .tk-fields { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 12px; align-items: center; margin: 16px 0 20px; font-size: 14px; }
   .tk-fields > label:nth-child(odd) { color: var(--text-muted); font-size: 13px; }
   .tk-fields input, .tk-fields select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text); max-width: 280px; }
+  .tk-field-stack { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+  .tk-field-hint { font-size: 12px; color: var(--text-muted); padding: 0 8px; }
   .tk-fields input:hover:not(:disabled), .tk-fields select:hover:not(:disabled), .tk-fields input:focus, .tk-fields select:focus { border-color: var(--border); outline: none; }
   .tk-field-text { font-size: 13px; color: var(--text-dim); padding: 0 8px; }
   .tk-switch { display: flex; align-items: center; gap: 6px; font-size: 14px; padding-left: 8px; }

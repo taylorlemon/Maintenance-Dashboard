@@ -213,6 +213,62 @@ function tkTask(id) {
     (TK.searchResults || []).find(function(t) { return t.id === id; }) || null;
 }
 
+// Compliance items (Building Compliance tab) carry an owner, a vendor and the
+// certificate's number and expiration date.
+function tkIsCompliance(t) {
+  var l = TK.lists.find(function(x) { return x.id === t.list_id; });
+  return l ? l.kind === "compliance" : TK.mode === "compliance";
+}
+
+// Who can own an item (Admins, and Editors with the building; never Staff) and
+// the company's vendors, loaded once per building.
+var TK_CHOICES = {};
+function tkComplianceChoices(code) {
+  if (TK_CHOICES[code]) return TK_CHOICES[code].data;
+  TK_CHOICES[code] = { data: null };
+  Promise.all([
+    sb.rpc("building_workers", { p_code: code }),
+    sb.from("vendors").select("id, name, removed_at").eq("company_id", currentCompanyId()).order("name")
+  ]).then(function(res) {
+    TK_CHOICES[code].data = {
+      people: (res[0].data || []).filter(function(p) { return p.role !== "staff"; }),
+      vendors: res[1].data || []
+    };
+    var t = tkPaneTask();
+    if (t && t.property_code === code) tkRenderPane();
+  });
+  return null;
+}
+
+function tkComplianceFieldsHtml(t, dis) {
+  var c = tkComplianceChoices(t.property_code);
+  function opts(list, current, none, gone) {
+    var html = '<option value="">' + none + '</option>';
+    var found = false;
+    (list || []).forEach(function(x) {
+      if (x.removed_at && x.id !== current) return;
+      if (x.id === current) found = true;
+      html += '<option value="' + x.id + '"' + (x.id === current ? " selected" : "") + '>' + escapeHtml(x.name) + '</option>';
+    });
+    if (current && !found) html += '<option value="' + current + '" selected>' + (c ? gone : "Loading…") + '</option>';
+    return html;
+  }
+  var today = tkToday();
+  var hint = "";
+  if (!t.completed_at && t.expires_on && t.expires_on > today) hint = "When this is checked off, the next round is due " + tkNiceDate(t.expires_on) + ".";
+  else if (!t.completed_at && t.expires_on) hint = "That date has passed. Enter the new certificate's date.";
+  return '<label>Owner</label><select data-field="owner_id"' + dis + '>' + opts(c && c.people, t.owner_id, "Nobody yet", "(no longer has access)") + '</select>' +
+    '<label>Vendor</label><select data-field="vendor_id"' + dis + '>' + opts(c && c.vendors, t.vendor_id, "None", "(removed vendor)") + '</select>' +
+    '<label>Certificate #</label><input data-field="certificate_number" maxlength="200" value="' + escapeHtml(t.certificate_number || "") + '" placeholder="' + (dis ? "" : "From the certificate") + '"' + dis + ' />' +
+    '<label>Expires</label><div class="tk-field-stack"><input type="date" data-field="expires_on" value="' + escapeHtml(t.expires_on || "") + '"' + dis + ' />' +
+      (hint ? '<span class="tk-field-hint">' + escapeHtml(hint) + '</span>' : "") + '</div>';
+}
+
+function tkNiceDate(iso) {
+  var d = new Date(iso + "T12:00:00");
+  return isNaN(d) ? iso : d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
 function tkListName(id) {
   var l = TK.lists.find(function(x) { return x.id === id; });
   return l ? l.name : "";
@@ -1265,6 +1321,7 @@ function tkRenderPane() {
         '<label>Section</label><select data-field="section_id"' + (t.list_id === TK.listId ? dis : " disabled") + '>' + sectionOpts + '</select>' +
         '<label>Urgent</label><label class="tk-switch"><input type="checkbox" data-field="urgent"' + (t.urgent ? " checked" : "") + dis + ' /> Urgent</label>' +
         '<label>Repeats</label><select data-field="recurrence"' + dis + '>' + repeatOpts + '</select>' +
+        (tkIsCompliance(t) ? tkComplianceFieldsHtml(t, dis) : "") +
         '<label>Created</label><div class="tk-field-text">' + tkWho(t.created_by_name) + ' · ' + escapeHtml(tkStamp(t.created_at)) + '</div>' +
         (done ? '<label>Completed</label><div class="tk-field-text">' + tkWho(t.completed_by_name) + ' · ' + escapeHtml(tkStamp(t.completed_at)) + '</div>' : "") +
         // Imported tasks: photos and attachments stayed in Asana.
@@ -1371,7 +1428,7 @@ function tkPaneChange(e) {
   var t = tkPaneTask();
   var change = {};
   if (field === "urgent") change.urgent = el.checked;
-  else if (field === "due_date") change.due_date = el.value || null;
+  else if (field === "due_date" || field === "expires_on" || field === "owner_id" || field === "vendor_id") change[field] = el.value || null;
   else if (field === "recurrence") {
     if (el.value === "custom") return;
     change.recurrence = tkRepeatRule(el.value, t.due_date);

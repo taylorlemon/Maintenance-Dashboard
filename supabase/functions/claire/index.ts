@@ -178,7 +178,7 @@ const TOOLS: Anthropic.Tool[] = [
 
 const TASK_FIELDS =
   "id, property_code, room, title, details, due_date, urgent, recurrence, created_at, created_by_name, " +
-  "completed_at, completed_by_name, cancelled_at, cancelled_by_name, cancel_reason, project_id, " +
+  "completed_at, completed_by_name, cancelled_at, cancelled_by_name, cancel_reason, project_id, certificate_number, expires_on, " +
   "task_lists!inner(name, kind), task_sections(name)";
 
 // deno-lint-ignore no-explicit-any
@@ -191,6 +191,7 @@ function taskRow(t: any, detailChars: number) {
     created: t.created_at?.slice(0, 10), created_by: t.created_by_name ?? undefined,
     completed: t.completed_at ? t.completed_at.slice(0, 16) : undefined, completed_by: t.completed_by_name ?? undefined,
     cancelled: t.cancelled_at ? t.cancelled_at.slice(0, 10) : undefined, cancel_reason: t.cancel_reason ?? undefined,
+    certificate_number: t.certificate_number ?? undefined, certificate_expires: t.expires_on ?? undefined,
   };
 }
 
