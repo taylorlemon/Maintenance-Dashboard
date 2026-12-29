@@ -173,6 +173,12 @@ stays Lionel's official system, but the people responsible for ALIC uploads are
 struggling to keep up. So StoneAnchor is where the dates, alerts and backup copy
 live, and it tracks what still needs copying into ALIC.
 
+**Progress.** Live 2026-12-29: proof documents (PDFs and photos on any item,
+newest first, can't be deleted) and the owner, vendor, certificate number and
+expiration fields, with the next due date taken from the expiration date.
+Still to build: statuses and the notices panel; planned costs; the warning
+emails; the inspector packet; the page note; the data cleanup.
+
 **What each compliance item gets:**
 - **Proof documents:** PDFs as well as photos. Today the button takes images
   only. Each document is kept forever, and newer ones go on top.
